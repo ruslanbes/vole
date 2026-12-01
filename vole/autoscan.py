@@ -237,14 +237,45 @@ def _launchd_weekday(value: int) -> int:
     return (int(value) - 1) % 7
 
 
+def agent_path(env_path: Optional[str] = None) -> str:
+    """PATH for the LaunchAgent: keep brew/tools visible under launchd's minimal env.
+
+    Pins the enabling shell's PATH (plus common Homebrew prefixes) into the plist so
+    ``shutil.which('brew')`` and other discoveries work the same as an interactive scan.
+    """
+    parts: List[str] = []
+    seen = set()
+
+    def _add(entry: str) -> None:
+        entry = entry.strip()
+        if not entry or entry in seen:
+            return
+        seen.add(entry)
+        parts.append(entry)
+
+    raw = env_path if env_path is not None else os.environ.get('PATH', '')
+    for piece in raw.split(':'):
+        _add(piece)
+    # Always ensure Homebrew + system dirs even if enable ran with a thin PATH.
+    for piece in ('/opt/homebrew/bin', '/opt/homebrew/sbin',
+                  '/usr/local/bin', '/usr/local/sbin',
+                  '/usr/bin', '/bin', '/usr/sbin', '/sbin'):
+        _add(piece)
+    return ':'.join(parts)
+
+
 def build_plist(program: List[str], data_dir: Path, sched: Schedule,
-                stdout_log: Path) -> Dict[str, Any]:
+                stdout_log: Path, *, path: Optional[str] = None) -> Dict[str, Any]:
     """launchd plist dict (not yet serialized)."""
     args = list(program) + ['--data-dir', str(Path(data_dir).resolve()),
                             'autoscan', 'run']
     plist: Dict[str, Any] = {
         'Label': LABEL,
         'ProgramArguments': args,
+        'EnvironmentVariables': {
+            'PATH': path if path is not None else agent_path(),
+            'HOME': str(Path.home()),
+        },
         'RunAtLoad': False,
         'StandardOutPath': str(stdout_log),
         'StandardErrorPath': str(stdout_log),

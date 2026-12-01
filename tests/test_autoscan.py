@@ -90,7 +90,7 @@ class StateAndPlistTests(unittest.TestCase):
         sched = autoscan.parse_schedule('every 10 minutes')
         pl = autoscan.build_plist(
             ['/opt/homebrew/bin/vole'], Path('/tmp/vole-data'), sched,
-            Path('/tmp/autoscan.log'))
+            Path('/tmp/autoscan.log'), path='/opt/homebrew/bin:/usr/bin:/bin')
         self.assertEqual(pl['Label'], autoscan.LABEL)
         self.assertEqual(pl['StartInterval'], 600)
         self.assertNotIn('StartCalendarInterval', pl)
@@ -99,12 +99,21 @@ class StateAndPlistTests(unittest.TestCase):
             ['/opt/homebrew/bin/vole', '--data-dir',
              str(Path('/tmp/vole-data').resolve()),
              'autoscan', 'run'])
+        self.assertEqual(pl['EnvironmentVariables']['PATH'],
+                         '/opt/homebrew/bin:/usr/bin:/bin')
+        self.assertIn('HOME', pl['EnvironmentVariables'])
 
     def test_build_plist_weekly(self):
         sched = autoscan.parse_schedule('weekly')
-        pl = autoscan.build_plist(['vole'], Path('/data'), sched, Path('/log'))
+        pl = autoscan.build_plist(['vole'], Path('/data'), sched, Path('/log'),
+                                  path='/usr/bin:/bin')
         self.assertEqual(pl['StartCalendarInterval']['Weekday'], 0)
         self.assertNotIn('StartInterval', pl)
+
+    def test_agent_path_includes_homebrew(self):
+        path = autoscan.agent_path('/usr/bin:/bin')
+        self.assertIn('/opt/homebrew/bin', path)
+        self.assertTrue(path.startswith('/usr/bin:/bin:'))
 
 
 class CliAutoscanTests(unittest.TestCase):

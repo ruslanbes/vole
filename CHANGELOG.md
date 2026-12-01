@@ -4,6 +4,12 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
+### Fixed
+
+- `autoscan` LaunchAgent pins `PATH` and `HOME` so Homebrew discovery works under launchd.
+
 ## [0.4.0] - 2026-11-24
 
 ### Added
