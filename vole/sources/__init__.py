@@ -1,6 +1,7 @@
 """Registry of installed-software sources."""
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Set, Tuple
 
 from vole.sources import (
     apps, asdf, bins, brew, cargo, mise, npm_global, ollama, pipx, pnpm_global,
@@ -27,10 +28,21 @@ SOURCES = (
     ollama.discover,
 )
 
-def discover_all(home: Path) -> Dict[str, Tuple[str, List[str]]]:
-    """{name: (source, versions)} — first source wins if a name appears twice."""
+Installed = Dict[str, Tuple[str, List[str]]]   # name -> (source, versions)
+
+
+@dataclass
+class Discovery:
+    """One discovery pass: what was found, and which sources could not be read fully."""
+    installed: Installed
+    failures: Dict[str, str] = field(default_factory=dict)       # source id -> cause
+    blocks: Dict[str, Set[str]] = field(default_factory=dict)    # source id -> dependents
+
+
+def discover_all(home: Path) -> Discovery:
+    """Run every source. First source wins if a name appears twice."""
     ctx = ScanContext(home=home)
-    installed: Dict[str, Tuple[str, List[str]]] = {}
+    installed: Installed = {}
     for discover in SOURCES:
         for item in discover(ctx):
             if item.name in installed:
@@ -40,4 +52,5 @@ def discover_all(home: Path) -> Dict[str, Tuple[str, List[str]]]:
                         vs.append(v)
             else:
                 installed[item.name] = (item.source, list(item.versions))
-    return installed
+    return Discovery(installed, dict(ctx.failures),
+                     {k: set(v) for k, v in ctx.blocks.items() if v})

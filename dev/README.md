@@ -39,6 +39,11 @@ Package layout: `vole/` with `sources/` (discovery) and `signals/` (usage facts)
 - **`scan --dry-run` never writes.** Write-mode scan archives gone installs and restores
   non-sticky reinstalls; `keep` suppresses staleness only; missing reasons still surface.
   Manual `drop` is sticky (`archived_by: user`).
+- **A failed source never archives.** Sources record failures (`ScanContext.fail`, via
+  `run_tool` / `list_dir`). Scan keeps a failed source's previous `versions.json` rows (no
+  relabel), never archives from it, and blocks new names it vouches for (pipx/uv →
+  `local-bin`, Caskroom → apps). Failures of sources with no previous rows are ignored.
+  Only the latest version of each tool is supported; every command a source runs is required.
 - Use [Mermaid](https://mermaid.js.org/) for diagrams.
 - When cleaning finished work, follow [`CLEANUP.md`](CLEANUP.md). When cutting a version,
   [`RELEASE.md`](RELEASE.md).

@@ -28,3 +28,4 @@ continues after them.
 | ADR | Title | Status |
 |-----|-------|--------|
 | [008](adr-008-inventory-format-versioning.md) | Inventory format versioning | Accepted |
+| [009](adr-009-yarn-globals-after-upgrade.md) | Yarn 1 globals after upgrading Yarn | Proposed |

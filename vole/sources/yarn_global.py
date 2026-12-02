@@ -1,11 +1,9 @@
 """Yarn classic global packages — `yarn global list --json`; Berry is a no-op."""
 import json
 import re
-import shutil
-import subprocess
 from typing import Iterable, List, Tuple
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, run_tool
 
 # NDJSON info line data: "\"pkg@1.2.3\" has binaries:" or "\"@scope/cli@1.0.0\" has binaries:"
 _INFO = re.compile(r'"([^"]+)"\s+has binaries:')
@@ -48,17 +46,7 @@ def parse_list_ndjson(text: str) -> List[Installed]:
 
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
-    if not shutil.which('yarn'):
-        return
-    try:
-        # Classic: works. Berry: typically errors ("global" unsupported) → empty.
-        proc = subprocess.run(
-            ['yarn', 'global', 'list', '--json', '--depth', '0'],
-            capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return
-    text = proc.stdout or ''
-    if not text.strip():
-        return
-    # Berry / broken yarn often prints a single non-NDJSON error object or human text.
+    # Yarn 2+ has no globals and fails here; scan ignores that unless yarn rows exist
+    # (ADR-009: leftover Yarn 1 globals are not listed after an upgrade).
+    text = run_tool(ctx, 'yarn-global', ['yarn', 'global', 'list', '--json', '--depth', '0'])
     yield from parse_list_ndjson(text)

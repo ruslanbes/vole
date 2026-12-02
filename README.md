@@ -107,6 +107,11 @@ drop or a bad auto-archive. `why` / `keep` work on archived rows too. Scan also 
 `last_used` date per entry (advanced only when a newer usage signal is seen) so DROP
 CANDIDATES survive shell-history rotation.
 
+If a package manager cannot be read (not on `PATH`, an error, a timeout), scan does not
+treat its software as uninstalled: it keeps the previous rows and lists the source under
+INCOMPLETE. When you really removed a package manager, `vole drop` its entries. Scheduled
+scans (`vole autoscan`) push an undo checkpoint whenever they archive something.
+
 `why` / `keep` can use `*` and `?` globs. Quote
 the pattern so the shell does not expand it against files (`vole why 'Google*' "…"`).
 
@@ -171,6 +176,8 @@ Tracks software installed from:
 * asdf: runtimes installed with [asdf](https://asdf-vm.com/) (mise wins if both claim a name)
 * Ollama: any model pulled with `ollama pull`
 * More to come...
+
+vole supports the latest version of each tool.
 
 ## Keeping
 

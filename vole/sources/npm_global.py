@@ -1,10 +1,8 @@
 """npm global packages — via --json so @scope/ names survive."""
 import json
-import shutil
-import subprocess
 from typing import Iterable, List
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, run_tool
 
 
 def parse_ls_json(data) -> List[Installed]:
@@ -17,12 +15,18 @@ def parse_ls_json(data) -> List[Installed]:
 
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
-    if not shutil.which('npm'):
+    # `npm ls` can exit non-zero (e.g. invalid peer deps) yet print a full list: run_tool
+    # records the failure, and the parsed packages are still added.
+    text = run_tool(ctx, 'npm-global', ['npm', 'ls', '-g', '--depth=0', '--json'])
+    if not text.strip():
+        if 'npm-global' not in ctx.failures:
+            ctx.fail('npm-global', '`npm ls -g` printed nothing')
         return
     try:
-        out = subprocess.run(['npm', 'ls', '-g', '--depth=0', '--json'],
-                             capture_output=True, text=True, timeout=60)
-        data = json.loads(out.stdout) if out.stdout.strip() else {}
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict):
+        ctx.fail('npm-global', '`npm ls -g` printed no usable JSON')
         return
     yield from parse_ls_json(data)

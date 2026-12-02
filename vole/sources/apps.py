@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 from typing import Iterable, List
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, list_dir
 from vole.sources.steam import is_steam_stub
 
 
@@ -33,7 +33,17 @@ def _app_version(app: Path) -> str:
         return ''
 
 
+SOURCES = ('app', 'app-store')
+
+
+def _roots_readable(ctx: ScanContext) -> None:
+    """/Applications must be listable; ~/Applications is optional but must be readable."""
+    list_dir(ctx, SOURCES, Path('/Applications'))
+    list_dir(ctx, SOURCES, ctx.home / 'Applications', required=False)
+
+
 def discover(ctx: ScanContext) -> Iterable[Installed]:
+    _roots_readable(ctx)
     for app in app_bundles(ctx.home):
         name = app.name[:-4]
         if name in ctx.cask_owned_apps:

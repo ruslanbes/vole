@@ -24,6 +24,18 @@ Detail lives in `dev/tasks/<task-id>.md` when needed.
 
 ---
 
+## scan-failed-discovery
+- status: in_progress
+- goal: A failed source never causes its entries to be archived as uninstalled.
+- done_when: See `dev/tasks/scan-failed-discovery.md`.
+- notes: OQs locked — 0.4.1 fixed the launchd `PATH` trigger only; latest tool versions only (ADR-009 for Yarn).
+
+## autoscan-stable-path
+- status: backlog
+- goal: Autoscan keeps running the installed vole after upgrades; status flags an out-of-date plist.
+- done_when: See `dev/tasks/autoscan-stable-path.md`.
+- notes: OQs open — pin `<prefix>/bin/vole` not the Cellar path (changes `cli-autoscan` OQ 9); covers pre-0.4.1 plists.
+
 ## homebrew-formula
 - status: ready
 - goal: Users can install vole via a personal Homebrew tap (not core).

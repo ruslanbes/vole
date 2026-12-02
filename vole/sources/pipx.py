@@ -1,11 +1,8 @@
 """pipx-managed apps — package identity + versions; expose shim names for bins skip."""
 import json
-import shutil
-import subprocess
-from pathlib import Path
 from typing import Any, Dict, Iterable, List, Set, Tuple
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, run_tool
 
 
 def parse_list_json(data: Dict[str, Any]) -> Tuple[List[Installed], Set[str]]:
@@ -28,25 +25,24 @@ def parse_list_json(data: Dict[str, Any]) -> Tuple[List[Installed], Set[str]]:
     return installed, shims
 
 
-def collect(home: Path) -> Tuple[List[Installed], Set[str]]:
-    """Run `pipx list --json`. Empty if pipx is missing or the output is unusable."""
-    if not shutil.which('pipx'):
+def collect(ctx: ScanContext) -> Tuple[List[Installed], Set[str]]:
+    """Run `pipx list --json`. Empty, with a recorded failure, if pipx is missing or the
+    output is unusable — its shims would otherwise pass for local-bin installs."""
+    fail = dict(blocks=('local-bin',))
+    text = run_tool(ctx, 'pipx', ['pipx', 'list', '--json'], **fail)
+    if 'pipx' in ctx.failures and not text.strip():
         return [], set()
     try:
-        proc = subprocess.run(
-            ['pipx', 'list', '--json'],
-            capture_output=True, text=True, timeout=60)
-        if not proc.stdout.strip():
-            return [], set()
-        data = json.loads(proc.stdout)
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
-        return [], set()
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        data = None
     if not isinstance(data, dict):
+        ctx.fail('pipx', '`pipx list --json` printed no usable JSON', **fail)
         return [], set()
     return parse_list_json(data)
 
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
-    items, shims = collect(ctx.home)
+    items, shims = collect(ctx)
     ctx.claimed_bins |= shims
     yield from items

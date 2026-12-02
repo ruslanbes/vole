@@ -1,10 +1,8 @@
 """pnpm global packages — `pnpm list -g --depth 0 --json`."""
 import json
-import shutil
-import subprocess
 from typing import Any, Dict, Iterable, List, Union
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, run_tool
 
 
 def parse_list_json(data: Union[Dict[str, Any], List[Any]]) -> List[Installed]:
@@ -35,15 +33,12 @@ def parse_list_json(data: Union[Dict[str, Any], List[Any]]) -> List[Installed]:
 
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
-    if not shutil.which('pnpm'):
+    text = run_tool(ctx, 'pnpm-global', ['pnpm', 'list', '-g', '--depth', '0', '--json'])
+    if not text.strip():
         return
     try:
-        proc = subprocess.run(
-            ['pnpm', 'list', '-g', '--depth', '0', '--json'],
-            capture_output=True, text=True, timeout=60)
-        if not proc.stdout.strip():
-            return
-        data = json.loads(proc.stdout)
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        ctx.fail('pnpm-global', '`pnpm list -g` printed no usable JSON')
         return
     yield from parse_list_json(data)

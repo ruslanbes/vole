@@ -1,9 +1,7 @@
 """mise-managed tools — a name may have several versions."""
-import shutil
-import subprocess
 from typing import Dict, Iterable, List
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, run_tool
 
 
 def parse_ls(text: str) -> List[Installed]:
@@ -21,11 +19,4 @@ def parse_ls(text: str) -> List[Installed]:
 
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
-    if not shutil.which('mise'):
-        return
-    try:
-        out = subprocess.run(['mise', 'ls', '--installed'],
-                             capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return
-    yield from parse_ls(out.stdout)
+    yield from parse_ls(run_tool(ctx, 'mise', ['mise', 'ls', '--installed']))

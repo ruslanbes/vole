@@ -415,7 +415,12 @@ def record_run(data_root: Path, when: Optional[dt.datetime] = None) -> None:
 
 
 def run_scheduled(data_root: Path) -> int:
-    """Agent entry: write-mode scan, then stamp last_run (no undo checkpoint)."""
-    code = scan.run(data_root=data_root, months=6, write=True, checkpoint=False)
+    """Agent entry: write-mode scan, then stamp last_run.
+
+    Pushes an undo checkpoint only when the scan archives something, so routine runs do
+    not evict interactive frames.
+    """
+    code = scan.run(data_root=data_root, months=6, write=True,
+                    checkpoint=scan.CHECKPOINT_IF_ARCHIVED)
     record_run(data_root)
     return int(code)

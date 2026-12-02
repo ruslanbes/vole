@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from typing import Iterable
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, list_dir
 
 def _digest(manifest: Path) -> str:
     try:
@@ -14,7 +14,7 @@ def _digest(manifest: Path) -> str:
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
     root = ctx.home / '.ollama' / 'models' / 'manifests'
-    if not root.is_dir():
+    if not list_dir(ctx, 'ollama', root):
         return
     for f in sorted(root.rglob('*')):
         if not f.is_file():

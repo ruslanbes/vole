@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 from typing import Iterable
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, list_dir
 
 def _go_version(binary: Path) -> str:
     if not shutil.which('go'):
@@ -23,10 +23,11 @@ def _go_version(binary: Path) -> str:
 def discover(ctx: ScanContext) -> Iterable[Installed]:
     """~/.local/bin names in ctx.claimed_bins (pipx/uv shims) are not listed as local-bin."""
     for rel, source in (('go/bin', 'go-install'), ('.local/bin', 'local-bin')):
-        d = ctx.home / rel
-        if not d.is_dir():
-            continue
-        for f in sorted(d.iterdir()):
+        files = list_dir(ctx, source, ctx.home / rel)
+        if source == 'go-install' and files and not shutil.which('go'):
+            # Binaries are listed, but without `go` their versions are unknown.
+            ctx.fail(source, 'go not found on PATH')
+        for f in files:
             # exists() follows symlinks — dangling links are not installed software
             if not f.exists() or not f.is_file():
                 continue

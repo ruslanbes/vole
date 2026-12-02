@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, list_dir
 
 _STEAM_RUN = re.compile(r'steam://run/(\d+)')
 _KV = re.compile(r'"([^"]+)"\s+"([^"]*)"')
@@ -79,14 +79,18 @@ def library_roots(home: Path) -> List[Path]:
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
     seen_names = set()
-    for root in library_roots(ctx.home):
-        apps_dir = root / 'steamapps'
-        if not apps_dir.is_dir():
-            continue
-        for manifest in sorted(apps_dir.glob('appmanifest_*.acf')):
+    roots = library_roots(ctx.home)
+    if not roots:
+        ctx.fail('steam', 'Steam folder not found')
+    for root in roots:
+        # A missing library folder may be an unplugged drive, not an uninstall.
+        for manifest in list_dir(ctx, 'steam', root / 'steamapps'):
+            if not (manifest.name.startswith('appmanifest_') and manifest.suffix == '.acf'):
+                continue
             try:
                 text = manifest.read_text(encoding='utf-8', errors='replace')
-            except OSError:
+            except OSError as e:
+                ctx.fail('steam', f'{manifest} unreadable ({e.strerror or e})')
                 continue
             item = parse_manifest(text)
             if item is None or item.name in seen_names:

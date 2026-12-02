@@ -1,9 +1,7 @@
 """asdf-managed runtimes — one entry per plugin, several versions."""
-import shutil
-import subprocess
 from typing import Dict, Iterable, List
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, run_tool
 
 
 def parse_list(text: str) -> List[Installed]:
@@ -29,14 +27,4 @@ def parse_list(text: str) -> List[Installed]:
 
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
-    if not shutil.which('asdf'):
-        return
-    try:
-        proc = subprocess.run(
-            ['asdf', 'list'],
-            capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return
-    if proc.returncode != 0 and not proc.stdout.strip():
-        return
-    yield from parse_list(proc.stdout)
+    yield from parse_list(run_tool(ctx, 'asdf', ['asdf', 'list']))

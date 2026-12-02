@@ -28,7 +28,8 @@ from vole.sources import (  # noqa: E402
     steam, uv_tool, yarn_global,
 )
 from vole.signals.base import Fact  # noqa: E402
-from vole.sources.base import Installed, ScanContext  # noqa: E402
+from vole.sources import Discovery  # noqa: E402
+from vole.sources.base import Installed, ScanContext, run_tool  # noqa: E402
 
 FIXTURES = ROOT / 'tests' / 'fixtures'
 
@@ -338,20 +339,58 @@ class TestBrewFormulae(unittest.TestCase):
         self.assertEqual(brew.formula_names(leaves, on_request),
                          ['jq', 'old-orphan-lib', 'ripgrep', 'user/tap/tool'])
 
-    def test_falls_back_to_leaves_when_flag_unsupported(self):
-        old_brew = subprocess.CompletedProcess([], 1, stdout='', stderr='Error: invalid option')
+    def _discover(self, fails=()):
         outputs = {
-            ('brew', 'list', '--versions'): 'ripgrep 14.1.0\n',
-            ('brew', 'list', '--cask', '--versions'): '',
+            ('brew', 'list', '--formula', '--versions'): 'ripgrep 14.1.0\n',
+            ('brew', 'list', '--cask', '--versions'): 'iterm2 3.5\n',
             ('brew', 'leaves'): 'ripgrep\n',
-            ('brew', 'list', '--cask'): '',
+            ('brew', 'list', '--formula', '--installed-on-request'): 'ripgrep\n',
+            ('brew', 'list', '--cask'): 'iterm2\n',
         }
-        with mock.patch.object(brew.shutil, 'which', return_value='/usr/local/bin/brew'), \
-                mock.patch.object(brew, '_run', side_effect=lambda a: outputs[tuple(a)]), \
-                mock.patch.object(brew.subprocess, 'run', return_value=old_brew), \
+
+        def fake(args, **_kw):
+            rc = 1 if tuple(args) in fails else 0
+            return subprocess.CompletedProcess(args, rc, stdout=outputs[tuple(args)], stderr='')
+        ctx = ScanContext(Path('/nonexistent'))
+        with tempfile.TemporaryDirectory() as room, \
+                mock.patch.object(brew.shutil, 'which', return_value='/opt/homebrew/bin/brew'), \
+                mock.patch.object(brew.subprocess, 'run', side_effect=fake), \
+                mock.patch.object(brew, 'caskroom', return_value=Path(room)), \
                 mock.patch.object(brew, 'cask_owned_apps', return_value=set()):
-            found = list(brew.discover(ScanContext(Path('/nonexistent'))))
-        self.assertEqual(found, [Installed('brew-formula', 'ripgrep', ['14.1.0'])])
+            found = list(brew.discover(ctx))
+        return found, ctx
+
+    def test_all_commands_ok(self):
+        found, ctx = self._discover()
+        self.assertEqual(found, [Installed('brew-formula', 'ripgrep', ['14.1.0']),
+                                 Installed('brew-cask', 'iterm2', ['3.5'])])
+        self.assertEqual(ctx.failures, {})
+
+    def test_failed_on_request_fails_formulae_only(self):
+        found, ctx = self._discover(
+            fails={('brew', 'list', '--formula', '--installed-on-request')})
+        self.assertEqual(list(ctx.failures), ['brew-formula'])
+        self.assertIn('exited 1', ctx.failures['brew-formula'])
+        self.assertIn(Installed('brew-formula', 'ripgrep', ['14.1.0']), found)
+
+    def test_failed_cask_list_fails_casks_only(self):
+        _found, ctx = self._discover(fails={('brew', 'list', '--cask')})
+        self.assertEqual(list(ctx.failures), ['brew-cask'])
+
+    def test_missing_brew_fails_both(self):
+        ctx = ScanContext(Path('/nonexistent'))
+        with mock.patch.object(brew.shutil, 'which', return_value=None), \
+                mock.patch.object(brew, 'cask_owned_apps', return_value=set()):
+            self.assertEqual(list(brew.discover(ctx)), [])
+        self.assertEqual(set(ctx.failures), {'brew-formula', 'brew-cask'})
+
+    def test_unreadable_caskroom_blocks_new_apps(self):
+        ctx = ScanContext(Path('/nonexistent'))
+        with mock.patch.object(brew.shutil, 'which', return_value='/opt/homebrew/bin/brew'), \
+                mock.patch.object(brew, 'caskroom', return_value=Path('/nonexistent/Caskroom')):
+            brew._caskroom_readable(ctx)
+        self.assertIn('brew-cask', ctx.failures)
+        self.assertEqual(ctx.blocks['brew-cask'], {'app', 'app-store'})
 
 
 class TestAppBundles(unittest.TestCase):
@@ -484,13 +523,16 @@ class TestCargoSource(unittest.TestCase):
             (bindir / 'rg').write_text('x')
             (bindir / 'rg').chmod(0o755)
             (bindir / 'dead').symlink_to(home / 'nowhere')
-            with mock.patch('vole.sources.cargo.shutil.which', return_value=None):
-                found = list(cargo.discover(ScanContext(home)))
+            ctx = ScanContext(home)
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
+                found = list(cargo.discover(ctx))
             self.assertEqual(found, [Installed('cargo', 'rg', [])])
+            # Fallback names are binaries, not crates: the source stays incomplete.
+            self.assertIn('cargo', ctx.failures)
 
     def test_no_cargo_and_no_bin_dir(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.cargo.shutil.which', return_value=None):
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
                 self.assertEqual(list(cargo.discover(ScanContext(Path(d)))), [])
 
 
@@ -552,8 +594,11 @@ class TestPipxSource(unittest.TestCase):
 
     def test_missing_pipx_is_empty(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.pipx.shutil.which', return_value=None):
-                self.assertEqual(pipx.collect(Path(d)), ([], set()))
+            ctx = ScanContext(Path(d))
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
+                self.assertEqual(pipx.collect(ctx), ([], set()))
+            self.assertEqual(ctx.failures, {'pipx': 'pipx not found on PATH'})
+            self.assertEqual(ctx.blocks['pipx'], {'local-bin'})
 
     def test_local_bin_skips_shims_pipx_published(self):
         with tempfile.TemporaryDirectory() as d:
@@ -590,24 +635,13 @@ class TestUvToolSource(unittest.TestCase):
         ])
         self.assertEqual(shims, {'ruff', 'black', 'blackd'})
 
-    def test_parse_json(self):
-        items, shims = uv_tool.parse_list_json([
-            {
-                'name': 'httpie',
-                'version': '3.2.2',
-                'entrypoints': [
-                    {'name': 'http', 'path': '/x/bin/http'},
-                    {'name': 'https', 'path': '/x/bin/https'},
-                ],
-            }
-        ])
-        self.assertEqual(items, [Installed('uv-tool', 'httpie', ['3.2.2'])])
-        self.assertEqual(shims, {'httpie', 'http', 'https'})
-
     def test_missing_uv_is_empty(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.uv_tool.shutil.which', return_value=None):
-                self.assertEqual(uv_tool.collect(Path(d)), ([], set()))
+            ctx = ScanContext(Path(d))
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
+                self.assertEqual(uv_tool.collect(ctx), ([], set()))
+            self.assertIn('uv-tool', ctx.failures)
+            self.assertEqual(ctx.blocks['uv-tool'], {'local-bin'})
 
 
 class TestYarnSource(unittest.TestCase):
@@ -637,7 +671,7 @@ class TestYarnSource(unittest.TestCase):
 
     def test_missing_yarn_is_empty(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.yarn_global.shutil.which', return_value=None):
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
                 self.assertEqual(list(yarn_global.discover(ScanContext(Path(d)))), [])
 
 
@@ -672,7 +706,7 @@ class TestPnpmSource(unittest.TestCase):
 
     def test_missing_pnpm_is_empty(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.pnpm_global.shutil.which', return_value=None):
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
                 self.assertEqual(list(pnpm_global.discover(ScanContext(Path(d)))), [])
 
 
@@ -700,7 +734,7 @@ class TestAsdfSource(unittest.TestCase):
 
     def test_missing_asdf_is_empty(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.asdf.shutil.which', return_value=None):
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
                 self.assertEqual(list(asdf.discover(ScanContext(Path(d)))), [])
 
 
@@ -723,7 +757,7 @@ class TestMiseSource(unittest.TestCase):
 
     def test_missing_mise_is_empty(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.mise.shutil.which', return_value=None):
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
                 self.assertEqual(list(mise.discover(ScanContext(Path(d)))), [])
 
 
@@ -749,7 +783,7 @@ class TestNpmSource(unittest.TestCase):
 
     def test_missing_npm_is_empty(self):
         with tempfile.TemporaryDirectory() as d:
-            with mock.patch('vole.sources.npm_global.shutil.which', return_value=None):
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
                 self.assertEqual(list(npm_global.discover(ScanContext(Path(d)))), [])
 
 
@@ -1450,7 +1484,7 @@ class TestScanVersions(unittest.TestCase):
 
     def scan(self, installed, write=True):
         out = io.StringIO()
-        with mock.patch.object(scan, 'discover_all', return_value=installed), \
+        with mock.patch.object(scan, 'discover_all', return_value=Discovery(installed)), \
                 mock.patch.object(scan, 'collect_all', return_value={}), \
                 mock.patch('sys.stdout', out), mock.patch('sys.stderr', io.StringIO()):
             rc = scan.run(data_root=self.d, home=self.home, write=write)
@@ -1486,7 +1520,7 @@ class TestPersistLastUsed(unittest.TestCase):
 
     def scan(self, installed, facts, write=True):
         out = io.StringIO()
-        with mock.patch.object(scan, 'discover_all', return_value=installed), \
+        with mock.patch.object(scan, 'discover_all', return_value=Discovery(installed)), \
                 mock.patch.object(scan, 'collect_all', return_value=facts), \
                 mock.patch('sys.stdout', out), mock.patch('sys.stderr', io.StringIO()):
             rc = scan.run(data_root=self.d, home=self.home, write=write)
@@ -1552,7 +1586,7 @@ class TestAutoArchive(unittest.TestCase):
 
     def scan(self, installed, write=True):
         out = io.StringIO()
-        with mock.patch.object(scan, 'discover_all', return_value=installed), \
+        with mock.patch.object(scan, 'discover_all', return_value=Discovery(installed)), \
                 mock.patch.object(scan, 'collect_all', return_value={}), \
                 mock.patch('sys.stdout', out), mock.patch('sys.stderr', io.StringIO()):
             rc = scan.run(data_root=self.d, home=self.home, write=write)
@@ -1615,6 +1649,215 @@ class TestAutoArchive(unittest.TestCase):
         self.assertNotIn('RESTORED', text)
         self.assertIn('noise', inventory.load(self.d / 'dropped.json'))
         self.assertNotIn('noise', inventory.load(self.d / 'software.json'))
+
+
+class TestRunTool(unittest.TestCase):
+    def ctx(self):
+        return ScanContext(Path('/nonexistent'))
+
+    def test_missing_tool(self):
+        ctx = self.ctx()
+        with mock.patch('vole.sources.base.shutil.which', return_value=None):
+            self.assertEqual(run_tool(ctx, 'mise', ['mise', 'ls']), '')
+        self.assertEqual(ctx.failures, {'mise': 'mise not found on PATH'})
+
+    def test_non_zero_exit_keeps_stdout(self):
+        ctx = self.ctx()
+        done = subprocess.CompletedProcess([], 1, stdout='{"dependencies": {}}', stderr='')
+        with mock.patch('vole.sources.base.shutil.which', return_value='/bin/npm'), \
+                mock.patch('vole.sources.base.subprocess.run', return_value=done):
+            out = run_tool(ctx, 'npm-global', ['npm', 'ls'])
+        self.assertEqual(out, '{"dependencies": {}}')
+        self.assertEqual(ctx.failures, {'npm-global': '`npm ls` exited 1'})
+
+    def test_timeout_and_oserror(self):
+        for exc, word in ((subprocess.TimeoutExpired('x', 60), 'timed out'),
+                          (PermissionError(13, 'Permission denied'), 'could not run')):
+            ctx = self.ctx()
+            with mock.patch('vole.sources.base.shutil.which', return_value='/bin/x'), \
+                    mock.patch('vole.sources.base.subprocess.run', side_effect=exc):
+                self.assertEqual(run_tool(ctx, ('a', 'b'), ['x'], blocks=('local-bin',)), '')
+            self.assertIn(word, ctx.failures['a'])
+            self.assertEqual(set(ctx.failures), {'a', 'b'})
+            self.assertEqual(ctx.blocks['a'], {'local-bin'})
+
+    def test_success_records_nothing(self):
+        ctx = self.ctx()
+        done = subprocess.CompletedProcess([], 0, stdout='ok', stderr='')
+        with mock.patch('vole.sources.base.shutil.which', return_value='/bin/x'), \
+                mock.patch('vole.sources.base.subprocess.run', return_value=done):
+            self.assertEqual(run_tool(ctx, 'x', ['x']), 'ok')
+        self.assertEqual(ctx.failures, {})
+
+
+class TestFilesystemSourceFailures(unittest.TestCase):
+    def test_missing_dirs_are_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            ctx = ScanContext(Path(d))
+            with mock.patch('vole.sources.base.shutil.which', return_value=None):
+                for source in (bins, ollama, steam):
+                    self.assertEqual(list(source.discover(ctx)), [])
+            self.assertEqual(set(ctx.failures),
+                             {'go-install', 'local-bin', 'ollama', 'steam'})
+
+    def test_go_bin_without_go_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / 'go' / 'bin').mkdir(parents=True)
+            (home / 'go' / 'bin' / 'gopls').write_text('x')
+            ctx = ScanContext(home)
+            with mock.patch('vole.sources.bins.shutil.which', return_value=None):
+                found = list(bins.discover(ctx))
+            self.assertEqual(found, [Installed('go-install', 'gopls', [])])
+            self.assertEqual(ctx.failures['go-install'], 'go not found on PATH')
+
+    def test_missing_user_applications_is_fine(self):
+        with tempfile.TemporaryDirectory() as d:
+            ctx = ScanContext(Path(d))
+            apps._roots_readable(ctx)
+            self.assertNotIn('app', ctx.failures)
+
+
+def found(installed, failures=None, blocks=None):
+    return Discovery(dict(installed), dict(failures or {}), dict(blocks or {}))
+
+
+class TestHoldFailed(unittest.TestCase):
+    PREV = {
+        'jq': {'source': 'brew-formula', 'versions': ['1.7']},
+        'node': {'source': 'brew-formula', 'versions': ['22']},
+        'black': {'source': 'pipx', 'versions': ['24']},
+        'gone-tool': {'source': 'cargo', 'versions': ['0.1']},
+    }
+    ENTRIES = {n: entry(why='x') for n in ('jq', 'node', 'black', 'gone-tool', 'manual')}
+
+    def hold(self, installed, failures, blocks=None, entries=None):
+        return scan.hold_failed(found(installed, failures, blocks),
+                                self.ENTRIES if entries is None else entries, self.PREV)
+
+    def test_no_failures_is_a_no_op(self):
+        inst = {'jq': ('brew-formula', ['1.8'])}
+        self.assertEqual(self.hold(inst, {}), (inst, set(), []))
+
+    def test_unused_source_failure_is_ignored(self):
+        inst = {'jq': ('brew-formula', ['1.8'])}
+        out, held, incomplete = self.hold(inst, {'yarn-global': '`yarn global list` exited 1'})
+        self.assertEqual((out, held, incomplete), (inst, set(), []))
+
+    def test_failed_source_keeps_previous_rows(self):
+        out, held, incomplete = self.hold({}, {'brew-formula': 'brew not found on PATH'})
+        self.assertEqual(out['jq'], ('brew-formula', ['1.7']))
+        self.assertEqual(out['node'], ('brew-formula', ['22']))
+        self.assertEqual(held, {'manual'})
+        self.assertEqual(incomplete, [
+            ('brew-formula', 'brew not found on PATH', 2),
+            (scan.NO_SOURCE, 'kept while other sources failed', 1)])
+
+    def test_partial_output_adds_and_updates(self):
+        out, _held, incomplete = self.hold(
+            {'jq': ('brew-formula', ['1.8']), 'rg': ('brew-formula', ['14'])},
+            {'brew-formula': '`brew leaves` exited 1'})
+        self.assertEqual(out['jq'], ('brew-formula', ['1.8']))
+        self.assertEqual(out['rg'], ('brew-formula', ['14']))
+        self.assertEqual(out['node'], ('brew-formula', ['22']))
+        self.assertEqual(incomplete[0][2], 1)
+
+    def test_missing_versions_keep_previous(self):
+        out, _h, _i = self.hold({'jq': ('brew-formula', [])},
+                                {'brew-formula': '`brew list --formula --versions` exited 1'})
+        self.assertEqual(out['jq'], ('brew-formula', ['1.7']))
+        self.assertEqual(_i[0][2], 2)
+
+    def test_no_relabel_to_another_source(self):
+        out, _h, _i = self.hold({'node': ('mise', ['25'])}, {'brew-formula': 'x'})
+        self.assertEqual(out['node'], ('brew-formula', ['22']))
+
+    def test_blocked_names_are_not_added_or_restored(self):
+        entries = dict(self.ENTRIES, kept=entry(why='mine'))
+        out, _h, _i = self.hold(
+            {'f2py': ('local-bin', []), 'kept': ('local-bin', []),
+             'black': ('local-bin', [])},
+            {'pipx': 'pipx not found on PATH'}, {'pipx': {'local-bin'}}, entries=entries)
+        self.assertNotIn('f2py', out)
+        self.assertEqual(out['kept'], ('local-bin', []))
+        self.assertEqual(out['black'], ('pipx', ['24']))
+
+
+class TestScanWithFailures(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.home = Path(tempfile.mkdtemp())
+        inventory.save(self.d / 'software.json', {
+            'jq': entry(why='JSON'), 'gone-tool': entry(why='old'),
+            'ruff': entry(why='lint'),
+        })
+        inventory.save(self.d / 'dropped.json', {
+            'f2py': inventory.mark_scan_drop(entry(why='shim', source='local-bin')),
+        })
+        inventory.save(self.d / 'versions.json', {
+            'jq': {'source': 'brew-formula', 'versions': ['1.7']},
+            'gone-tool': {'source': 'cargo', 'versions': ['0.1']},
+            'ruff': {'source': 'pipx', 'versions': ['0.6']},
+        })
+
+    def tearDown(self):
+        shutil.rmtree(self.d)
+        shutil.rmtree(self.home)
+
+    def scan(self, discovery, write=True):
+        out = io.StringIO()
+        with mock.patch.object(scan, 'discover_all', return_value=discovery), \
+                mock.patch.object(scan, 'collect_all', return_value={}), \
+                mock.patch('sys.stdout', out), mock.patch('sys.stderr', io.StringIO()):
+            self.assertEqual(scan.run(data_root=self.d, home=self.home, write=write), 0)
+        return out.getvalue()
+
+    def test_failed_sources_archive_nothing(self):
+        text = self.scan(found(
+            {'f2py': ('local-bin', [])},
+            {'brew-formula': 'brew not found on PATH', 'cargo': 'cargo not found on PATH',
+             'pipx': 'pipx not found on PATH'},
+            {'pipx': {'local-bin'}}))
+        self.assertNotIn('ARCHIVED', text)
+        self.assertNotIn('RESTORED', text)
+        self.assertIn('INCOMPLETE', text)
+        self.assertRegex(text, r'brew-formula\s+1 kept\s+brew not found on PATH')
+        soft = inventory.load(self.d / 'software.json')
+        self.assertEqual(set(soft), {'jq', 'gone-tool', 'ruff'})
+        rows = inventory.load(self.d / 'versions.json')
+        self.assertEqual(rows['jq'], {'source': 'brew-formula', 'versions': ['1.7']})
+        self.assertNotIn('f2py', rows)
+
+    def test_dry_run_reports_failures(self):
+        text = self.scan(found({}, {'brew-formula': 'brew not found on PATH'}), write=False)
+        self.assertIn('INCOMPLETE', text)
+
+    def test_healthy_source_still_archives(self):
+        text = self.scan(found(
+            {'jq': ('brew-formula', ['1.7']), 'ruff': ('pipx', ['0.6'])},
+            {'yarn-global': '`yarn global list` exited 1'}))
+        self.assertIn('ARCHIVED — no longer installed (1):', text)
+        self.assertIn('gone-tool', inventory.load(self.d / 'dropped.json'))
+        self.assertNotIn('INCOMPLETE', text)
+
+    def test_first_scan_without_tools_has_no_warnings(self):
+        shutil.rmtree(self.d)
+        self.d.mkdir()
+        text = self.scan(found({'Notes': ('app', [])},
+                               {'brew-formula': 'brew not found on PATH',
+                                'pipx': 'pipx not found on PATH'},
+                               {'pipx': {'local-bin'}}))
+        self.assertNotIn('INCOMPLETE', text)
+        self.assertIn('Notes', inventory.load(self.d / 'software.json'))
+
+    def test_recovery_after_failure_changes_nothing(self):
+        before = (self.d / 'software.json').read_bytes()
+        self.scan(found({}, {'brew-formula': 'x', 'cargo': 'x', 'pipx': 'x'}))
+        text = self.scan(found({'jq': ('brew-formula', ['1.7']),
+                                'gone-tool': ('cargo', ['0.1']),
+                                'ruff': ('pipx', ['0.6'])}))
+        self.assertEqual((self.d / 'software.json').read_bytes(), before)
+        self.assertNotIn('VERSIONS', text)
 
 
 class TestPaths(unittest.TestCase):

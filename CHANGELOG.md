@@ -4,6 +4,14 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- `scan` no longer archives software when a package manager cannot be read.
+
+### Changed
+
+- `vole autoscan` pushes an undo checkpoint when a scheduled scan archives something.
+
 ## [0.4.1] - 2026-12-01
 
 ### Fixed

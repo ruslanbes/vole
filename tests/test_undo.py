@@ -1,4 +1,5 @@
 """Undo stack: checkpoint, restore, depth, reset, autoscan skip."""
+import io
 import json
 import tempfile
 import unittest
@@ -163,13 +164,34 @@ class UndoCliTests(unittest.TestCase):
         r = run_vole('undo', data_dir=self.d)
         self.assertEqual(r.returncode, 1)
 
-    def test_autoscan_run_skips_checkpoint(self):
+    def _autoscan(self, installed):
+        from vole import autoscan, scan
+        from vole.sources import Discovery
+        with mock.patch.object(scan, 'discover_all', return_value=Discovery(installed)), \
+                mock.patch.object(scan, 'collect_all', return_value={}), \
+                mock.patch('sys.stdout', io.StringIO()), \
+                mock.patch.object(autoscan, 'record_run'):
+            autoscan.run_scheduled(self.d)
+
+    def test_autoscan_checkpoint_when_archiving(self):
+        before = undo.depth(self.d)
+        current = {n: (row['source'], row['versions'])
+                   for n, row in inventory.load(self.d / 'versions.json').items()}
+        self._autoscan(current)
+        self.assertEqual(undo.depth(self.d), before)
+        current.pop(next(iter(current)))
+        self._autoscan(current)
+        self.assertEqual(undo.depth(self.d), before + 1)
+        self.assertEqual(undo.peek(self.d)['label'], 'autoscan')
+
+    def test_autoscan_run_checkpoints_only_archives(self):
         with mock.patch('vole.scan.run', return_value=0) as scan_run:
             from vole import autoscan
             autoscan.run_scheduled(self.d)
             scan_run.assert_called_once()
             kwargs = scan_run.call_args.kwargs
-            self.assertFalse(kwargs.get('checkpoint', True))
+            from vole import scan
+            self.assertEqual(kwargs.get('checkpoint'), scan.CHECKPOINT_IF_ARCHIVED)
 
 
 if __name__ == '__main__':

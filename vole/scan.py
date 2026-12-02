@@ -4,14 +4,12 @@ import datetime
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Set, Tuple, Union
 
 from vole import inventory, paths, versions as versions_mod
 from vole.signals import collect_all
 from vole.signals.base import Fact
-from vole.sources import discover_all
-
-Installed = Dict[str, Tuple[str, List[str]]]   # name -> (source, versions)
+from vole.sources import Discovery, Installed, discover_all
 
 
 @dataclass
@@ -27,13 +25,15 @@ class Report:
     v_changed: List[Tuple[str, str, str]] = field(default_factory=list)
     v_added: List[Tuple[str, str]] = field(default_factory=list)
     v_removed: List[Tuple[str, str]] = field(default_factory=list)
+    incomplete: List[Tuple[str, str, int]] = field(default_factory=list)  # source, cause, kept
 
     def versions_moved(self) -> bool:
         return bool(self.v_changed or self.v_added or self.v_removed)
 
     def empty(self) -> bool:
         return not (self.new or self.gone or self.todo or self.stale or self.resurrected
-                    or self.archived_now or self.restored_now or self.versions_moved())
+                    or self.archived_now or self.restored_now or self.versions_moved()
+                    or self.incomplete)
 
 
 def live_newest(facts: List[Fact]) -> str:
@@ -51,6 +51,63 @@ def effective_last_used(stored: str, live: str, today: str = '') -> str:
     if today and effective > today:
         return today
     return effective
+
+
+NO_SOURCE = '(no source)'
+
+
+def hold_failed(found: Discovery, entries: Dict, prev_versions: Dict
+                ) -> Tuple[Installed, Set[str], List[Tuple[str, str, int]]]:
+    """Make a failed source look as it did on the last scan. Pure.
+
+    Only failures of sources that had rows in ``prev_versions`` count; the rest (a tool that
+    is simply not used) are ignored. For each counted source:
+
+    * every previous row is kept, with its previous versions when none were read now —
+      even if another source reported the same name (no relabel); ``kept`` counts rows
+      that use previous data;
+    * names it did read are still added and updated;
+    * names from the sources it blocks are not added or restored.
+
+    Returns ``(installed, held, incomplete)``. ``held`` are inventory names with no
+    versions row: not archived while any counted source failed.
+    """
+    had_rows = {row.get('source') for row in prev_versions.values()}
+    failed = {src: cause for src, cause in found.failures.items() if src in had_rows}
+    if not failed:
+        return found.installed, set(), []
+
+    blocked: Set[str] = set()
+    for src in failed:
+        blocked |= found.blocks.get(src, set())
+    installed = {}
+    for name, (src, vs) in found.installed.items():
+        active = name in entries and entries[name].get('status') != 'dropped'
+        if src in blocked and not active:
+            continue
+        installed[name] = (src, list(vs))
+
+    kept: collections.Counter = collections.Counter()
+    for name, row in prev_versions.items():
+        src = row.get('source')
+        if src not in failed:
+            continue
+        prev_vs = sorted(row.get('versions') or [])
+        cur = installed.get(name)
+        if cur is None or cur[0] != src:
+            installed[name] = (src, prev_vs)
+            kept[src] += 1
+        elif not cur[1] and prev_vs:
+            installed[name] = (src, prev_vs)
+            kept[src] += 1
+
+    held = {name for name, kv in entries.items()
+            if kv.get('status') != 'dropped'
+            and name not in installed and name not in prev_versions}
+    incomplete = [(src, failed[src], kept[src]) for src in sorted(failed)]
+    if held:
+        incomplete.append((NO_SOURCE, 'kept while other sources failed', len(held)))
+    return installed, held, incomplete
 
 
 def classify(entries: Dict, archived: Dict, installed: Installed,
@@ -102,6 +159,13 @@ def classify(entries: Dict, archived: Dict, installed: Installed,
     current = {n: sorted(vs) for n, (_s, vs) in installed.items() if vs}
     r.v_changed, r.v_added, r.v_removed = versions_mod.diff(prev, current)
     return r
+
+
+def apply_held(report: Report, held: Set[str],
+               incomplete: List[Tuple[str, str, int]]) -> None:
+    """Do not archive held names; record what discovery could not read. Mutates report."""
+    report.gone = [n for n in report.gone if n not in held]
+    report.incomplete = list(incomplete)
 
 
 def apply_last_used(entries: Dict, facts: Dict[str, List[Fact]], today: str) -> None:
@@ -167,6 +231,9 @@ def render(r: Report, *, tracked: int, installed: int, write: bool, had_baseline
         if limit is not None and len(rows) > limit:
             out.append(f'  … and {len(rows) - limit} more')
 
+    if r.incomplete:
+        section(f'INCOMPLETE — not archived, previous rows kept ({len(r.incomplete)}):',
+                [f'  {src:<14} {kept:>4} kept   {cause}' for src, cause, kept in r.incomplete])
     if r.new:
         section(f"NEW — {'stubs added' if write else 'not recorded'} ({len(r.new)}):",
                 [f'  {n:<40} {s}' for n, s in r.new], limit=40)
@@ -207,9 +274,16 @@ def render(r: Report, *, tracked: int, installed: int, write: bool, had_baseline
     return '\n'.join(out) + '\n'
 
 
+CHECKPOINT_IF_ARCHIVED = 'if-archived'
+
+
 def run(data_root: Path = None, home: Path = None, months: int = 6,
-        write: bool = True, checkpoint: bool = True) -> int:
-    """Run a scan. ``checkpoint=False`` skips the undo stack (autoscan agent)."""
+        write: bool = True, checkpoint: Union[bool, str] = True) -> int:
+    """Run a scan.
+
+    ``checkpoint``: ``True`` pushes an undo frame for every write scan, ``False`` never,
+    ``CHECKPOINT_IF_ARCHIVED`` only when the scan archives something (autoscan agent).
+    """
     data_root = data_root or paths.data_dir()
     home = Path(home or Path.home())
     software = paths.software_path(data_root)
@@ -223,7 +297,7 @@ def run(data_root: Path = None, home: Path = None, months: int = 6,
                   file=sys.stderr)
             return 1
         paths.ensure_data_dir(data_root)
-        if checkpoint:
+        if checkpoint is True:
             from vole import undo
             undo_frame = undo.checkpoint(data_root, 'scan')
         inventory.save(software, {})
@@ -250,19 +324,24 @@ def run(data_root: Path = None, home: Path = None, months: int = 6,
         for msg in shape_problems:
             print(f'  {msg}', file=sys.stderr)
 
-    installed = discover_all(home)
+    found = discover_all(home)
+    installed, held, incomplete = hold_failed(found, entries, prev_versions)
     today = datetime.date.today()
     today_s = today.isoformat()
     cutoff = (today - datetime.timedelta(days=months * 30)).isoformat()
     facts = collect_all(home, list(entries) + list(archived) + list(installed))
     report = classify(entries, archived, installed, facts, cutoff, prev_versions,
                       today=today_s)
+    apply_held(report, held, incomplete)
 
     had_baseline = vpath.exists()
     if write:
-        if checkpoint and undo_frame is None:
+        if undo_frame is None and (
+                checkpoint is True
+                or (checkpoint == CHECKPOINT_IF_ARCHIVED and report.gone)):
             from vole import undo
-            undo_frame = undo.checkpoint(data_root, 'scan')
+            label = 'autoscan' if checkpoint == CHECKPOINT_IF_ARCHIVED else 'scan'
+            undo_frame = undo.checkpoint(data_root, label)
         apply_auto_moves(entries, archived, installed, report, versions=prev_versions)
         if report.new:
             for name, _src in report.new:

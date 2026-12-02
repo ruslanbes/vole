@@ -6,13 +6,14 @@ import subprocess
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Union
 
-from vole.sources.base import Installed, ScanContext
+from vole.sources.base import Installed, ScanContext, run_tool
 
 # Known prefixes when env / `brew --prefix` are unavailable (Apple Silicon, Intel).
 _FALLBACK_PREFIXES = (Path('/opt/homebrew'), Path('/usr/local'))
 
 
 def _run(args) -> str:
+    """stdout of a brew command; '' on error. Only for prefix lookup — discovery uses run_tool."""
     try:
         return subprocess.run(args, capture_output=True, text=True, timeout=120).stdout
     except (OSError, subprocess.TimeoutExpired):
@@ -93,29 +94,41 @@ def formula_names(leaves_text: str, on_request_text: str) -> List[str]:
     return sorted(by_short.values(), key=str.lower)
 
 
-def _on_request() -> str:
-    """Empty on Homebrew builds without `list --installed-on-request`."""
+FORMULA = 'brew-formula'
+CASK = 'brew-cask'
+_APP_SOURCES = ('app', 'app-store')
+
+
+def _caskroom_readable(ctx: ScanContext) -> None:
+    """Caskroom must be readable for apps to skip cask-owned bundles (fail ``brew-cask``)."""
+    root = caskroom()
     try:
-        proc = subprocess.run(['brew', 'list', '--formula', '--installed-on-request'],
-                              capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return ''
-    return proc.stdout if proc.returncode == 0 else ''
+        os.listdir(root)
+    except OSError as e:
+        ctx.fail(CASK, f'Caskroom {root} unreadable ({e.strerror or e})', blocks=_APP_SOURCES)
 
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
     ctx.cask_owned_apps |= cask_owned_apps()
     if not shutil.which('brew'):
+        ctx.fail((FORMULA, CASK), 'brew not found on PATH')
         return
-    formula_vers = _version_map(_run(['brew', 'list', '--versions']))
-    cask_vers = _version_map(_run(['brew', 'list', '--cask', '--versions']))
+    _caskroom_readable(ctx)
+
+    def run(source, *args):
+        return run_tool(ctx, source, ['brew', *args], timeout=120)
+
+    formula_vers = _version_map(run(FORMULA, 'list', '--formula', '--versions'))
     # brew leaves prints tapped formulae by full name; brew list --versions the short one
-    for name in formula_names(_run(['brew', 'leaves']), _on_request()):
+    names = formula_names(run(FORMULA, 'leaves'),
+                          run(FORMULA, 'list', '--formula', '--installed-on-request'))
+    for name in names:
         short = name.rsplit('/', 1)[-1]
         vs = formula_vers.get(name) or formula_vers.get(short) or []
-        yield Installed('brew-formula', name, list(vs))
-    for name in _run(['brew', 'list', '--cask']).splitlines():
+        yield Installed(FORMULA, name, list(vs))
+    cask_vers = _version_map(run(CASK, 'list', '--cask', '--versions'))
+    for name in run(CASK, 'list', '--cask').splitlines():
         name = name.strip()
         if not name:
             continue
-        yield Installed('brew-cask', name, list(cask_vers.get(name) or []))
+        yield Installed(CASK, name, list(cask_vers.get(name) or []))
