@@ -156,17 +156,17 @@ def save_state(state: Dict[str, Any], data_root=None) -> None:
 
 
 def resolve_program() -> List[str]:
-    """Absolute argv prefix that launches this vole install."""
-    argv0 = Path(sys.argv[0]).expanduser()
-    try:
-        resolved = argv0.resolve()
-    except OSError:
-        resolved = argv0
-    if resolved.name == 'vole' and resolved.is_file():
-        return [str(resolved)]
+    """Absolute argv prefix that launches this vole install.
+
+    Symlinks are kept, not followed: Homebrew's ``<prefix>/bin/vole`` points into a
+    versioned Cellar folder, and pinning the link lets the agent follow ``brew upgrade``.
+    """
+    argv0 = Path(os.path.abspath(os.path.expanduser(sys.argv[0])))
+    if argv0.name == 'vole' and argv0.is_file():
+        return [str(argv0)]
     which = shutil.which('vole')
     if which:
-        return [str(Path(which).resolve())]
+        return [os.path.abspath(which)]
     return [sys.executable, '-m', 'vole']
 
 
@@ -398,13 +398,65 @@ def status_lines(data_root: Path, now: Optional[dt.datetime] = None) -> List[str
         lines.append(f'next:     {format_local(nxt)}')
         if last is not None:
             lines.append(f'last:     {format_local(last)}')
-    prog = state.get('program') or []
-    if prog:
-        bin_path = Path(prog[0])
-        if not bin_path.exists():
-            lines.append(f'warning: pinned vole binary missing: {bin_path}')
+    agent = plist_path()
+    if enabled and sched is not None and agent.exists():
+        problems = plist_drift(agent, data_root, sched)
+        if problems:
+            lines.append('warning: LaunchAgent is out of date — run `vole autoscan on`')
+            lines.extend(f'  {p}' for p in problems)
+    else:
+        prog = state.get('program') or []
+        if prog and not Path(prog[0]).exists():
+            lines.append(f'warning: pinned vole binary missing: {prog[0]}')
     lines.append(f'log:      {log_path()}')
     return lines
+
+
+def plist_drift(agent: Path, data_root: Path, sched: Schedule) -> List[str]:
+    """Differences between the plist on disk and what ``vole autoscan on`` would write now.
+
+    Read-only. The ``PATH`` value is compared for presence only: it comes from whichever
+    shell ran ``on`` and differs between terminals without being wrong.
+    """
+    try:
+        with open(agent, 'rb') as f:
+            current = plistlib.load(f)
+    except (OSError, plistlib.InvalidFileException, ValueError) as e:
+        return [f'cannot read {agent} ({e})']
+    if not isinstance(current, dict):
+        return [f'{agent} is not a plist dictionary']
+    expected = build_plist(resolve_program(), Path(data_root).resolve(), sched,
+                           log_path(), path='')
+    problems: List[str] = []
+
+    want_prog = expected['ProgramArguments']
+    have_prog = current.get('ProgramArguments')
+    n = len(want_prog) - 4   # program prefix before --data-dir … autoscan run
+    if isinstance(have_prog, list) and have_prog:
+        pinned = str(have_prog[0])
+        if not Path(pinned).exists():
+            problems.append(f'pinned vole binary missing: {pinned}')
+        elif have_prog[:-4] != want_prog[:n]:
+            problems.append(f"runs {' '.join(map(str, have_prog[:-4]))}, "
+                            f"this vole is {' '.join(want_prog[:n])}")
+        if have_prog[-4:] != want_prog[n:]:
+            problems.append(f"arguments differ: {' '.join(map(str, have_prog[-4:]))}")
+    else:
+        problems.append('no ProgramArguments')
+
+    env = current.get('EnvironmentVariables')
+    env = env if isinstance(env, dict) else {}
+    if not env.get('PATH'):
+        problems.append('no PATH pinned (written before 0.4.1)')
+    if env.get('HOME') != expected['EnvironmentVariables']['HOME']:
+        problems.append('HOME differs')
+
+    other = sorted(k for k in set(current) | set(expected)
+                   if k not in ('ProgramArguments', 'EnvironmentVariables')
+                   and current.get(k) != expected.get(k))
+    if other:
+        problems.append(f"settings differ: {', '.join(other)}")
+    return problems
 
 
 def record_run(data_root: Path, when: Optional[dt.datetime] = None) -> None:

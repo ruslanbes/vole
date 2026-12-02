@@ -7,10 +7,12 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 ### Fixed
 
 - `scan` no longer archives software when a package manager cannot be read.
+- `vole autoscan on` pins Homebrew's `bin/vole` link instead of the versioned Cellar path.
 
 ### Changed
 
 - `vole autoscan` pushes an undo checkpoint when a scheduled scan archives something.
+- `vole autoscan` detects when the LaunchAgent is out of date and suggests `vole autoscan on`.
 
 ## [0.4.1] - 2026-12-01
 

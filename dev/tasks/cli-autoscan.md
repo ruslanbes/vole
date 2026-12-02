@@ -41,7 +41,7 @@ be stored for the next `on`).
 | 6 | Where is state stored? | locked | `~/.config/vole/autoscan.json` (on/off, schedule string, last/next as needed) + LaunchAgent plist vole owns (`~/Library/LaunchAgents/…`) |
 | 7 | How is “next run” computed? | locked | From schedule + last run (and/or launchd timing). Status shows **local** time |
 | 8 | Output / notifications on scheduled scan? | locked | Log file only — **no Notification Center**. Location: `~/Library/Logs/vole/autoscan.log` (keeps scan noise out of the curated data dir; macOS-conventional for agents) |
-| 9 | Path to `vole` in the agent? | locked | Pin absolute path at `on` / `schedule <expr>` time (brew Cellar / `~/.local/bin` / `which`). Warn if binary moves |
+| 9 | Path to `vole` in the agent? | locked | Pin absolute path at `on` / `schedule <expr>` time (`<prefix>/bin` link / `~/.local/bin` / `which`), symlinks not followed. Warn if binary moves. Superseded in part by `autoscan-stable-path` (was: brew Cellar) |
 | 10 | Interaction with `VOLE_DATA_DIR`? | locked | Pin the data dir in effect when enabling (`--data-dir` / `$VOLE_DATA_DIR`) into the agent so scheduled scans use that inventory |
 
 ## Non-goals

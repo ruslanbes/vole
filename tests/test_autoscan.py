@@ -1,9 +1,12 @@
 """Autoscan schedule parsing, next-run, state, and CLI (launchctl mocked)."""
 import datetime as dt
 import json
+import os
+import plistlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from vole import autoscan, paths
 from tests.test_scan import run_vole
@@ -171,6 +174,123 @@ class CliAutoscanTests(unittest.TestCase):
         r = self._run('autoscan', 'schedule', 'soon')
         self.assertEqual(r.returncode, 1)
         self.assertIn('unrecognized', r.stderr)
+
+
+class StablePathTests(unittest.TestCase):
+    """autoscan-stable-path: pin the Homebrew link, flag an out-of-date plist."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        # Homebrew layout: <prefix>/bin/vole -> ../Cellar/vole/1.0/bin/vole
+        self.prefix = self.root / 'brew'
+        self.cellar_bin = self.prefix / 'Cellar' / 'vole' / '1.0' / 'bin' / 'vole'
+        self.cellar_bin.parent.mkdir(parents=True)
+        self.cellar_bin.write_text('#!/usr/bin/env python3\n')
+        self.link = self.prefix / 'bin' / 'vole'
+        self.link.parent.mkdir()
+        self.link.symlink_to(Path('..') / 'Cellar' / 'vole' / '1.0' / 'bin' / 'vole')
+        self.data = self.root / 'data'
+        self.data.mkdir()
+        self.plist = self.root / 'agent.plist'
+        self.log = self.root / 'autoscan.log'
+        env = {'VOLE_AUTOSCAN_PLIST': str(self.plist), 'VOLE_AUTOSCAN_LOG': str(self.log)}
+        p = mock.patch.dict(os.environ, env)
+        p.start()
+        self.addCleanup(p.stop)
+        self.sched = autoscan.parse_schedule('weekly')
+
+    def _argv0(self, path):
+        return mock.patch.object(autoscan.sys, 'argv', [str(path)])
+
+    def test_pins_link_not_cellar(self):
+        with self._argv0(self.link):
+            self.assertEqual(autoscan.resolve_program(), [str(self.link)])
+
+    def test_relative_argv0_made_absolute(self):
+        cwd = os.getcwd()
+        os.chdir(self.prefix)
+        self.addCleanup(os.chdir, cwd)
+        with self._argv0(Path('bin') / 'vole'):
+            self.assertEqual(autoscan.resolve_program(), [str(self.link)])
+
+    def test_which_fallback_keeps_link(self):
+        with self._argv0('/x/vole/__main__.py'), \
+                mock.patch.object(autoscan.shutil, 'which', return_value=str(self.link)):
+            self.assertEqual(autoscan.resolve_program(), [str(self.link)])
+
+    def _write(self, program, **changes):
+        pl = autoscan.build_plist(program, self.data, self.sched, self.log,
+                                  path='/usr/bin:/bin')
+        for key, value in changes.items():
+            if value is None:
+                pl.pop(key, None)
+            else:
+                pl[key] = value
+        with open(self.plist, 'wb') as f:
+            plistlib.dump(pl, f)
+
+    def _drift(self):
+        with self._argv0(self.link):
+            return autoscan.plist_drift(self.plist, self.data, self.sched)
+
+    def test_current_plist_is_quiet(self):
+        self._write([str(self.link)])
+        self.assertEqual(self._drift(), [])
+
+    def test_other_path_value_is_quiet(self):
+        self._write([str(self.link)], EnvironmentVariables={
+            'PATH': '/somewhere/else:/usr/bin', 'HOME': str(Path.home())})
+        self.assertEqual(self._drift(), [])
+
+    def test_cellar_path_warns(self):
+        self._write([str(self.cellar_bin)])
+        problems = self._drift()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('Cellar', problems[0])
+        self.assertIn(f'this vole is {self.link}', problems[0])
+
+    def test_cleaned_up_cellar_warns_missing(self):
+        gone = self.prefix / 'Cellar' / 'vole' / '0.9' / 'bin' / 'vole'
+        self._write([str(gone)])
+        self.assertEqual(self._drift(), [f'pinned vole binary missing: {gone}'])
+
+    def test_pre_041_plist_warns_no_path(self):
+        self._write([str(self.link)], EnvironmentVariables=None)
+        problems = self._drift()
+        self.assertIn('no PATH pinned (written before 0.4.1)', problems)
+
+    def test_schedule_change_warns(self):
+        self._write([str(self.link)], StartCalendarInterval={'Day': 1, 'Hour': 9, 'Minute': 0})
+        self.assertEqual(self._drift(), ['settings differ: StartCalendarInterval'])
+
+    def test_status_lines(self):
+        state = autoscan.default_state(self.data)
+        state.update({'enabled': True, 'program': [str(self.cellar_bin)]})
+        autoscan.save_state(state, self.data)
+        self._write([str(self.cellar_bin)], EnvironmentVariables=None)
+        with self._argv0(self.link):
+            lines = autoscan.status_lines(self.data)
+        self.assertIn('warning: LaunchAgent is out of date — run `vole autoscan on`', lines)
+        self.assertTrue(any('Cellar' in ln for ln in lines))
+        self.assertTrue(any('no PATH pinned' in ln for ln in lines))
+        # Read-only: the plist is untouched.
+        with open(self.plist, 'rb') as f:
+            self.assertNotIn('EnvironmentVariables', plistlib.load(f))
+
+    def test_status_quiet_after_on(self):
+        with self._argv0(self.link), \
+                mock.patch.dict(os.environ, {'VOLE_AUTOSCAN_SKIP_LAUNCHCTL': '1'}):
+            autoscan.enable(self.data)
+            lines = autoscan.status_lines(self.data)
+        self.assertFalse(any(ln.startswith('warning') for ln in lines), lines)
+
+    def test_off_ignores_leftover_plist(self):
+        self._write([str(self.cellar_bin)])
+        with self._argv0(self.link):
+            lines = autoscan.status_lines(self.data)
+        self.assertFalse(any(ln.startswith('warning') for ln in lines), lines)
 
 
 if __name__ == '__main__':

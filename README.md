@@ -112,6 +112,10 @@ treat its software as uninstalled: it keeps the previous rows and lists the sour
 INCOMPLETE. When you really removed a package manager, `vole drop` its entries. Scheduled
 scans (`vole autoscan`) push an undo checkpoint whenever they archive something.
 
+`vole autoscan` warns when the LaunchAgent no longer matches what `vole autoscan on` would
+write, for example after upgrading from a version that pinned a Homebrew Cellar path. Run
+`vole autoscan on` once to rewrite it; vole never rewrites the agent by itself.
+
 `why` / `keep` can use `*` and `?` globs. Quote
 the pattern so the shell does not expand it against files (`vole why 'Google*' "…"`).
 

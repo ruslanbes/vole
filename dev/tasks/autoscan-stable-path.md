@@ -1,7 +1,7 @@
 # Autoscan survives vole upgrades
 
 - **Task ID:** `autoscan-stable-path`
-- **Status:** backlog
+- **Status:** in_progress
 - **Related:** `cli-autoscan` (changes its locked OQ 9), `scan-failed-discovery`
 
 ## Problem
@@ -32,10 +32,10 @@ Do not implement if any row is `open`. Flip to `locked` when the user accepts.
 
 | # | Topic | Status | Decision |
 |---|--------|--------|----------|
-| 1 | Which path to pin? | open | **Proposal:** the absolute path vole was started from, without following symlinks (`<prefix>/bin/vole` for Homebrew, `~/.local/bin/vole` for a clone link). Fall back to `which vole`, then `python3 -m vole`, as today. Changes `cli-autoscan` OQ 9, which listed "brew Cellar" |
-| 2 | Detect an out-of-date plist? | open | **Proposal:** `vole autoscan` compares the plist on disk with what `on` would write now; if they differ, warn and suggest `vole autoscan on`. Covers a Cellar path, a missing `PATH` and later plist changes with one rule |
-| 3 | Rewrite the plist automatically? | open | **Proposal:** no. Status stays read-only; only `on` / `schedule` / `off` touch the agent |
-| 4 | Homebrew formula changes? | open | **Proposal:** none needed once 1 ships; plists written before that are covered by 2 |
+| 1 | Which path to pin? | locked | The absolute path vole was started from, without following symlinks (`<prefix>/bin/vole` for Homebrew, `~/.local/bin/vole` for a clone link). Fall back to `which vole`, then `python3 -m vole`, as today. Changes `cli-autoscan` OQ 9, which listed "brew Cellar" |
+| 2 | Detect an out-of-date plist? | locked | `vole autoscan` compares the plist on disk with what `on` would write now; if they differ, warn and suggest `vole autoscan on`. Covers a Cellar path, a missing `PATH` and later plist changes with one rule |
+| 3 | Rewrite the plist automatically? | locked | No. Status stays read-only; only `on` / `schedule` / `off` touch the agent. An automatic rewrite would repoint the agent at whichever vole ran the check (clone vs Homebrew), and an old or deleted binary cannot fix itself anyway |
+| 4 | Homebrew formula changes? | locked | None. Once 1 ships, `<prefix>/bin/vole` follows upgrades; plists written before that are covered by 2. No `post_install` rewrite (see 3) and no caveat |
 
 ## Non-goals
 
@@ -44,18 +44,23 @@ Do not implement if any row is `open`. Flip to `locked` when the user accepts.
 
 ## Implementation
 
-Rough: change how autoscan resolves its program path; add a plist comparison to the status
-output; tests for both, including a symlinked Homebrew-style layout.
+- `autoscan.resolve_program`: `os.path.abspath` on `argv[0]` / `which vole`, no `resolve()`.
+- `autoscan.plist_drift`: read-only comparison of the plist on disk with `build_plist(...)` for
+  the current program, data dir, schedule and log. Runs from `status_lines` only while autoscan
+  is on and the plist exists. The `PATH` value is checked for presence only: it comes from the
+  shell that ran `on`, so comparing it would warn whenever terminals differ.
+- Warning reasons: pinned binary missing, a different program, no `PATH`, `HOME` or other keys
+  differ.
 
 ## Done when
 
-- [ ] Enabling from a Homebrew-style symlink pins the link, not the Cellar path.
-- [ ] `vole autoscan` warns about a plist with a Cellar path or no `PATH`, and stays quiet for a
+- [x] Enabling from a Homebrew-style symlink pins the link, not the Cellar path.
+- [x] `vole autoscan` warns about a plist with a Cellar path or no `PATH`, and stays quiet for a
       current one.
 - [ ] Checked on a real Homebrew install: enable, `brew upgrade vole`, `brew cleanup`, agent
       still runs the new version.
-- [ ] Tests pass on current Python and 3.9.
-- [ ] CHANGELOG updated; README autoscan text if behavior visible to users changed.
+- [x] Tests pass on current Python and 3.9.
+- [x] CHANGELOG updated; README autoscan text if behavior visible to users changed.
 
 ## Notes
 
