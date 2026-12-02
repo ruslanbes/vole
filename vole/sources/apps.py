@@ -6,11 +6,13 @@ from typing import Iterable, List
 from vole.sources.base import Installed, ScanContext, list_dir
 from vole.sources.steam import is_steam_stub
 
+SYSTEM_APPS = Path('/Applications')
+
 
 def app_bundles(home: Path, roots: Iterable[Path] = None) -> List[Path]:
     """Top-level .app bundles plus one folder down (Utilities, vendor suites)."""
     found = []
-    for base in roots or (Path('/Applications'), home / 'Applications'):
+    for base in roots or (SYSTEM_APPS, home / 'Applications'):
         if not base.is_dir():
             continue
         top = sorted(base.glob('*.app'))
@@ -38,7 +40,7 @@ SOURCES = ('app', 'app-store')
 
 def _roots_readable(ctx: ScanContext) -> None:
     """/Applications must be listable; ~/Applications is optional but must be readable."""
-    list_dir(ctx, SOURCES, Path('/Applications'))
+    list_dir(ctx, SOURCES, SYSTEM_APPS)
     list_dir(ctx, SOURCES, ctx.home / 'Applications', required=False)
 
 

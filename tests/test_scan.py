@@ -1713,8 +1713,12 @@ class TestFilesystemSourceFailures(unittest.TestCase):
 
     def test_missing_user_applications_is_fine(self):
         with tempfile.TemporaryDirectory() as d:
-            ctx = ScanContext(Path(d))
-            apps._roots_readable(ctx)
+            home = Path(d)
+            (home / 'system').mkdir()
+            ctx = ScanContext(home)
+            # Not the real /Applications: CI runs on Linux.
+            with mock.patch.object(apps, 'SYSTEM_APPS', home / 'system'):
+                apps._roots_readable(ctx)
             self.assertNotIn('app', ctx.failures)
 
 
