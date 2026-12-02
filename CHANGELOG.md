@@ -4,6 +4,8 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-02
+
 ### Fixed
 
 - `scan` no longer archives software when a package manager cannot be read.
