@@ -96,6 +96,7 @@ _vole() {
               'on:enable autoscan'
               'off:disable autoscan'
               'schedule:print or set schedule'
+              'run:scan and save now, as the scheduled agent does'
             )
             _describe -t commands 'autoscan' asubs
           elif [[ ${words[2]} == schedule && CURRENT == 3 ]]; then

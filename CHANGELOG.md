@@ -4,6 +4,10 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+
+- `vole autoscan --help` explains `run`.
+
 ## [0.4.2] - 2026-12-02
 
 ### Fixed

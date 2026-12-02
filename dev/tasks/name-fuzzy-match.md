@@ -2,7 +2,7 @@
 
 - **Task ID:** `name-fuzzy-match`
 - **Status:** backlog
-- **Related:** `name-case-insensitive`, `name-glob`, `name-shell-completion`
+- **Related:** `name-case-insensitive`, glob selection (shipped, README), `name-shell-completion`
 
 ## Problem
 
@@ -33,7 +33,7 @@ Stdlib only — small Levenshtein / similar DIY (no third-party fuzzy libs).
 
 ## Non-goals
 
-- Not glob / multi-target (see `name-glob`).
+- Not glob / multi-target (globs are shipped separately for `why` / `keep`).
 - Not phonetic match (Soundex) in v1.
 - Not rewriting stored names.
 - Not shell completion.

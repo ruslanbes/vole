@@ -659,7 +659,13 @@ def build_parser():
     asched.add_argument('schedule_words', nargs='*',
                         help='e.g. weekly | every 3 days (omit to print)')
     asched.set_defaults(func=cmd_autoscan)
-    asub.add_parser('run', help=argparse.SUPPRESS).set_defaults(func=cmd_autoscan)
+    asub.add_parser(
+        'run', help='scan and save now, as the scheduled agent does',
+        description='Run one scheduled scan now: the command the LaunchAgent runs. '
+                    'Same as `vole scan` (writes changes; pushes an undo checkpoint only '
+                    'if something is archived), then records the run time shown by '
+                    '`vole autoscan`.',
+    ).set_defaults(func=cmd_autoscan)
 
     und = sub.add_parser('undo', help='restore the previous inventory checkpoint')
     und.add_argument('--dry-run', action='store_true',

@@ -94,6 +94,7 @@ vole autoscan                # scheduled scan status (on/off, schedule, next run
 vole autoscan on|off         # enable / disable LaunchAgent (default schedule: weekly)
 vole autoscan schedule       # print schedule
 vole autoscan schedule …     # set schedule and turn on (weekly|monthly|every N …)
+vole autoscan run            # one scheduled scan now (what the LaunchAgent runs)
 vole undo                    # restore previous inventory checkpoint (stack depth 20)
 vole undo --dry-run          # show what undo would restore
 vole reset                   # delete inventory + undo stack (asks first; cannot be undone)
@@ -116,8 +117,10 @@ scans (`vole autoscan`) push an undo checkpoint whenever they archive something.
 write, for example after upgrading from a version that pinned a Homebrew Cellar path. Run
 `vole autoscan on` once to rewrite it; vole never rewrites the agent by itself.
 
-`why` / `keep` can use `*` and `?` globs. Quote
+`why` / `keep` can use `*` and `?` globs (case-insensitive; no other glob syntax). Quote
 the pattern so the shell does not expand it against files (`vole why 'Google*' "…"`).
+vole prints the matched names, then writes all of them in one undo step. No match is an error.
+Other commands do not expand globs.
 
 Examples:
 

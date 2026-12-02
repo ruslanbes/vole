@@ -34,7 +34,7 @@ Detail lives in `dev/tasks/<task-id>.md` when needed.
 - status: in_progress
 - goal: Autoscan keeps running the installed vole after upgrades; status flags an out-of-date plist.
 - done_when: See `dev/tasks/autoscan-stable-path.md`.
-- notes: OQs locked — pin `<prefix>/bin/vole` not the Cellar path (changes `cli-autoscan` OQ 9); covers pre-0.4.1 plists.
+- notes: OQs locked — pin `<prefix>/bin/vole` not the Cellar path; covers pre-0.4.1 plists.
 
 ## homebrew-formula
 - status: ready
@@ -48,29 +48,11 @@ Detail lives in `dev/tasks/<task-id>.md` when needed.
 - done_when: See `dev/tasks/cli-uninstall.md`.
 - notes: OQs open — may later rename `drop`→`uninstall`; keep DROP CANDIDATES language until then.
 
-## cli-undo
-- status: done
-- goal: `vole undo` restores inventory after the last mutating CLI write.
-- done_when: See `dev/tasks/cli-undo.md`.
-- notes: Shipped — stack depth 20 under `undo/`; interactive writes+scan; not autoscan; reset wipes.
-
-## cli-autoscan
-- status: done
-- goal: `vole autoscan` on/off/schedule + status (next run); free-form schedules from CLI.
-- done_when: See `dev/tasks/cli-autoscan.md`.
-- notes: Shipped — launchd LaunchAgent; weekly default; `schedule` set⇒on; log under `~/Library/Logs/vole/`.
-
 ## name-fuzzy-match
 - status: backlog
 - goal: Auto-resolve unique ≤2-edit name typos; announce assumption.
 - done_when: See `dev/tasks/name-fuzzy-match.md`.
 - notes: OQs open — after exact/CI; short-name guard; stdlib Levenshtein. Tab 1-edit is separate (shipped).
-
-## name-glob
-- status: done
-- goal: `*` / `?` multi-name selection for batch why/keep (quoted patterns).
-- done_when: See `dev/tasks/name-glob.md`.
-- notes: Shipped — `why`/`keep` only; zero→fail; print matches then proceed; `*`/`?` only.
 
 ## detect-rosetta-apps
 - status: backlog

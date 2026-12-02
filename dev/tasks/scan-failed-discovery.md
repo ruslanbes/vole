@@ -2,7 +2,7 @@
 
 - **Task ID:** `scan-failed-discovery`
 - **Status:** in_progress
-- **Related:** `cli-autoscan`, `cli-undo`, `autoscan-stable-path`, sources registry, ADR-009
+- **Related:** `autoscan-stable-path`, sources registry, ADR-009
 
 ## Problem
 
@@ -66,7 +66,7 @@ Do not implement if any row is `open`. Flip to `locked` when the user accepts.
 | 11 | cargo fallback? | locked | If `cargo` fails, the fallback lists binaries, whose names may differ from crates. Treat fallback results as incomplete |
 | 12 | Report and exit code? | locked | `INCOMPLETE` section naming source, cause and number of rows kept. Exit stays 0, autoscan included |
 | 13 | Allow the user to accept a missing source in bulk? | locked | Not in v1; `drop` per entry |
-| 14 | Checkpoint autoscans? | locked | Changes the shipped "not autoscan" rule in `cli-undo`: only when the run archives something, so routine runs do not evict the 20 frames |
+| 14 | Checkpoint autoscans? | locked | Changes the shipped "autoscan never checkpoints" rule: only when the run archives something, so routine runs do not evict the 20 frames |
 
 ## Non-goals
 

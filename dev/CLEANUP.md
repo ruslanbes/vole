@@ -34,5 +34,6 @@ Keep the `dev/tasks/` folder and `tasks/README.md`. Behavior should live in CHAN
 Update [STATUS.md](STATUS.md):
 
 - Set **Current focus** / **Active task** to what’s next.
-- Clear or shorten **Session notes** for the cleaned work.
+- Prune **Session notes** to handoff context for resuming work (open loose ends, gotchas, local
+  state).
 - Confirm **Blockers** is accurate.

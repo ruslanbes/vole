@@ -1,14 +1,14 @@
 # Status
 
-Last updated: 2026-11-24
+Last updated: 2026-12-02
 
 ## Current focus
 
-Optional next features after `0.4.1`.
+Verify `0.4.2` on the Homebrew machine, then close `scan-failed-discovery` and `autoscan-stable-path`.
 
 ## Active task
 
-_None._
+`scan-failed-discovery`, `autoscan-stable-path`: implemented and released in `0.4.2`; only the Homebrew checks in their task docs remain.
 
 ## Blockers
 
@@ -16,16 +16,18 @@ _None._
 
 ## Next action
 
-1. Optional next features: `name-fuzzy-match`, sources (sdkman / IntelliJ JDKs), Rosetta detect.
+1. On the Homebrew machine: thin-`PATH` check (`scan-failed-discovery`), then `autoscan on` → upgrade → `brew cleanup` (`autoscan-stable-path`).
+2. Optional next features: `name-fuzzy-match`, sources (sdkman / IntelliJ JDKs), Rosetta detect.
 
 ## Session notes
 
-- 2026-12-01: Release `0.4.1` — autoscan LaunchAgent PATH for Homebrew; formula bump.
-- 2026-11-24: Release `0.4.0` — autoscan, name-glob, undo; Homebrew formula bump.
-- 2026-11-24: `vole undo` (stack depth 20); `name-glob` for why/keep.
-- 2026-11-10: Implemented `vole autoscan` (launchd, free-form schedule, pinned vole + data dir, Logs file).
-- 2026-11-09: `0.3.3` — zsh completion inserts multi-word names as one shell word.
-- 2026-11-09: `0.3.2` — zsh completion continues multi-word names after a shared prefix; Homebrew formula bumped.
-- 2026-11-06: `0.3.1` — pin CI to ubuntu-24.04 after `v0.3.0` release job failed (no setup-python 3.9 on ubuntu-26.04).
-- 2026-11-06: Cleanup + `0.3.0` — case-insensitive names, zsh completion; done task docs removed from backlog.
-- 2026-10-13: Prepared `0.2.0` — migrations/format 2, why/keep/get, purge, no user-facing edit, Steam, last_used, case-insensitive sort.
+<!-- Handoff context for resuming paused work: state not visible in git or the task docs,
+     gotchas, loose ends. Not a history log; shipped work belongs in CHANGELOG.md. -->
+
+- Uncommitted: `autoscan run` help text (cli, completion, README, CHANGELOG) and the cleanup of
+  done task docs.
+- This machine's autoscan agent still pins the repo path (written by the old code), so
+  `vole autoscan` warns. Harmless; `vole autoscan on` rewrites it to `~/.local/bin/vole`.
+- `brew audit` in the tap refuses to run until `brew trust ruslanbes/vole`.
+- `homebrew-formula` is probably done but its doc is stale; close it after the `brew upgrade`
+  check on the Homebrew machine.
