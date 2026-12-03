@@ -29,3 +29,4 @@ continues after them.
 |-----|-------|--------|
 | [008](adr-008-inventory-format-versioning.md) | Inventory format versioning | Accepted |
 | [009](adr-009-yarn-globals-after-upgrade.md) | Yarn 1 globals after upgrading Yarn | Proposed |
+| [010](adr-010-autoscan-schedule-phrases.md) | Autoscan schedules are human-readable phrases | Proposed |

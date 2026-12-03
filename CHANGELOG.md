@@ -4,8 +4,13 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- `vole autoscan schedule hourly` and `daily`.
+
 ### Changed
 
+- `vole autoscan` information before the first run.
 - `vole autoscan --help` explains `run`.
 
 ## [0.4.2] - 2026-12-02

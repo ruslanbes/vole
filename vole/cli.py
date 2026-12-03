@@ -657,7 +657,7 @@ def build_parser():
     asub.add_parser('off', help='disable').set_defaults(func=cmd_autoscan)
     asched = asub.add_parser('schedule', help='print or set schedule (set also enables)')
     asched.add_argument('schedule_words', nargs='*',
-                        help='e.g. weekly | every 3 days (omit to print)')
+                        help='e.g. daily | weekly | every 3 days (omit to print)')
     asched.set_defaults(func=cmd_autoscan)
     asub.add_parser(
         'run', help='scan and save now, as the scheduled agent does',

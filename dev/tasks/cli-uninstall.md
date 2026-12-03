@@ -28,12 +28,15 @@ source coverage and safety rules are locked.
 | # | Topic | Status | Decision |
 |---|--------|--------|----------|
 | 1 | Command name? | open | **`uninstall`** vs keep inventory `drop` separate. Possible later: **rename `drop` → `uninstall`** for the archive-only verb, or make `uninstall` mean “remove from machine + archive” and keep/repurpose `drop` — decide when designing the UX |
-| 2 | Relation to `drop` / `purge`? | open | Uninstall-from-disk vs archive-only vs permanent inventory wipe must not collide. Proposal sketch: uninstall = machine remove (+ auto-archive?); `drop` stays sticky ignore without uninstalling; `purge` stays inventory-only erase |
-| 3 | Source coverage (v1)? | open | Which sources get real uninstallers first (brew / cask / pipx / …)? Unsupported source → refuse with a clear message |
+| 2 | Relation to `drop` / `purge`? | open | Uninstall-from-disk vs archive-only vs permanent inventory wipe must not collide. Proposal sketch: uninstall = machine remove; `drop` stays sticky ignore without uninstalling; `purge` stays inventory-only erase. If uninstall does not archive, the next healthy scan does (`archived_by: scan`, not sticky); open: archive immediately or leave it to scan |
+| 3 | Source coverage (v1)? | open | Which sources get real uninstallers first? Candidates with a CLI uninstall: brew formula / cask, pipx, uv, cargo, npm, yarn, pnpm, mise, asdf, ollama. Unsupported source → refuse with a clear message |
 | 4 | Dry-run / confirm? | open | Always confirm? `--force`? `--dry-run` prints the exact shell/API action? |
 | 5 | Failure / partial uninstall? | open | Inventory update only after successful uninstall? Leave machine state alone on failure |
-| 6 | Only-in-versions / not tracked? | open | Allow uninstall from versions row alone, or require a software/dropped entry? |
-| 7 | Apps / Steam / bins? | open | Many sources have no clean CLI uninstall — Trash? refuse? best-effort? |
+| 6 | Only-in-versions / not tracked? | open | Allow uninstall from versions row alone, or require a software/dropped entry? Active entries carry no `source`; an entry with no versions row (e.g. manual `add`) has no known source |
+| 7 | Apps / Steam / bins? | open | Many sources have no clean CLI uninstall — Trash? refuse? best-effort? A `.pkg` cask can also appear as an `app` entry; that one must go through brew, not the Trash |
+| 8 | Undo? | open | `vole undo` restores inventory but cannot reinstall. After uninstall + undo, inventory claims the software is installed until the next scan. Snapshot anyway, refuse undo of an uninstall, or warn? |
+| 9 | Uninstalling a package manager itself? | open | Its entries then show as INCOMPLETE on every scan until dropped one by one. Drop them as part of the uninstall, or tell the user? |
+| 10 | Globs? | open | Proposal: no. Globs stay `why` / `keep` only; one name per uninstall |
 
 ## Non-goals (for now)
 
@@ -54,6 +57,8 @@ source coverage and safety rules are locked.
 - [ ] At least one source path works end-to-end with confirm/dry-run as decided.
 - [ ] Unsupported sources refuse safely; inventory rules vs `drop`/`purge` documented.
 - [ ] README / CHANGELOG updated; naming decision (`drop` rename or not) applied consistently.
+      README today says vole does not uninstall ("What it does / does not", Mole paragraph);
+      reword both when this ships.
 
 ## Notes
 

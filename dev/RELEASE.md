@@ -54,4 +54,16 @@ Pushing a `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/r
 tests on Python 3.9 and 3.12, checks `__version__` matches the tag (without the `v`), then
 creates a GitHub Release (source archives are attached automatically — what Homebrew needs).
 
+## Bump the Homebrew formula
+
+After the release workflow is green, update the tap repo `ruslanbes/homebrew-vole`
+(locally under `$(brew --repository)/Library/Taps/ruslanbes/homebrew-vole`):
+
+```sh
+curl -fsSL https://github.com/ruslanbes/vole/archive/refs/tags/vX.Y.Z.tar.gz | shasum -a 256
+```
+
+Set `url` and `sha256` in `Formula/vole.rb`, commit as `vX.Y.Z`, push. Then
+`brew upgrade vole && vole --version`. `brew audit` needs `brew trust ruslanbes/vole` first.
+
 <!-- Adjust branch name and deploy verification for this project. -->

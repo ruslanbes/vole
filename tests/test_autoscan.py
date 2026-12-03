@@ -47,13 +47,68 @@ class ParseScheduleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             autoscan.parse_schedule('')
 
+    def test_named_daily_hourly(self):
+        for text, cal in (('daily', {'Hour': 9, 'Minute': 0}), ('  Hourly ', {'Minute': 0})):
+            s = autoscan.parse_schedule(text)
+            self.assertEqual((s.phrase, s.kind, s.calendar),
+                             (text.strip().lower(), 'calendar', cal))
+            pl = autoscan.build_plist(['vole'], Path('/data'), s, Path('/log'), path='/usr/bin')
+            self.assertEqual(pl['StartCalendarInterval'], cal)
+            self.assertNotIn('StartInterval', pl)
+        # Interval forms stay intervals and keep their own phrase.
+        self.assertEqual(autoscan.parse_schedule('every day').phrase, 'every 1 day')
+        self.assertEqual(autoscan.parse_schedule('every hour').kind, 'interval')
+
+    def test_named_table_is_not_shared(self):
+        autoscan.parse_schedule('daily').calendar['Hour'] = 0
+        self.assertEqual(autoscan.NAMED_SCHEDULES['daily']['Hour'], 9)
+
+    def test_error_lists_every_name(self):
+        with self.assertRaises(ValueError) as cm:
+            autoscan.parse_schedule('fortnightly')
+        for name in autoscan.NAMED_SCHEDULES:
+            self.assertIn(name, str(cm.exception))
+
 
 class NextRunTests(unittest.TestCase):
-    def test_interval_from_now(self):
+    def test_interval_never_run_is_unknown(self):
         sched = autoscan.parse_schedule('every 2 hours')
         now = dt.datetime(2026, 11, 10, 12, 0, tzinfo=dt.timezone.utc)
-        nxt = autoscan.next_run_after(sched, None, now=now)
-        self.assertEqual(nxt, now + dt.timedelta(hours=2))
+        self.assertIsNone(autoscan.next_run_after(sched, None, now=now))
+
+    def test_interval_skips_missed_runs(self):
+        sched = autoscan.parse_schedule('every 2 hours')
+        now = dt.datetime(2026, 11, 10, 12, 0, tzinfo=dt.timezone.utc)
+        last = now - dt.timedelta(hours=5)
+        self.assertEqual(autoscan.next_run_after(sched, last, now=now),
+                         last + dt.timedelta(hours=6))
+
+    def _next(self, phrase, *when):
+        now = dt.datetime(*when, tzinfo=dt.timezone.utc)
+        return autoscan.next_run_after(autoscan.parse_schedule(phrase), None, now=now)
+
+    def test_hourly(self):
+        self.assertEqual(self._next('hourly', 2026, 11, 10, 12, 59),
+                         dt.datetime(2026, 11, 10, 13, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual(self._next('hourly', 2026, 11, 10, 13, 0),
+                         dt.datetime(2026, 11, 10, 14, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual(self._next('hourly', 2026, 12, 31, 23, 30),
+                         dt.datetime(2027, 1, 1, 0, 0, tzinfo=dt.timezone.utc))
+
+    def test_daily(self):
+        self.assertEqual(self._next('daily', 2026, 11, 10, 8, 59),
+                         dt.datetime(2026, 11, 10, 9, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual(self._next('daily', 2026, 11, 10, 9, 0),
+                         dt.datetime(2026, 11, 11, 9, 0, tzinfo=dt.timezone.utc))
+
+    def test_weekly_and_monthly_exact(self):
+        # 2026-12-06 is a Sunday.
+        self.assertEqual(self._next('weekly', 2026, 12, 6, 9, 5),
+                         dt.datetime(2026, 12, 13, 9, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual(self._next('weekly', 2026, 12, 6, 8, 0),
+                         dt.datetime(2026, 12, 6, 9, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual(self._next('monthly', 2026, 12, 31, 10, 0),
+                         dt.datetime(2027, 1, 1, 9, 0, tzinfo=dt.timezone.utc))
 
     def test_interval_from_last(self):
         sched = autoscan.parse_schedule('every 1 day')
@@ -170,6 +225,19 @@ class CliAutoscanTests(unittest.TestCase):
         self.assertFalse(state['enabled'])
         self.assertEqual(state['schedule'], 'weekly')
 
+    def test_interval_status_before_first_run(self):
+        self._run('autoscan', 'schedule', 'every', '3', 'days')
+        r = self._run('autoscan')
+        self.assertIn('next:     within 3 days (first run not yet recorded)', r.stdout)
+
+    def test_daily_status(self):
+        r = self._run('autoscan', 'schedule', 'daily')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('autoscan: on (daily)', r.stdout)
+        r = self._run('autoscan')
+        self.assertIn('schedule: daily', r.stdout)
+        self.assertRegex(r.stdout, r'next: +\d{4}-\d\d-\d\d 09:00')
+
     def test_bad_schedule(self):
         r = self._run('autoscan', 'schedule', 'soon')
         self.assertEqual(r.returncode, 1)
@@ -177,7 +245,7 @@ class CliAutoscanTests(unittest.TestCase):
 
 
 class StablePathTests(unittest.TestCase):
-    """autoscan-stable-path: pin the Homebrew link, flag an out-of-date plist."""
+    """Pin the Homebrew link, not the Cellar path; flag an out-of-date plist."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

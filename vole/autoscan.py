@@ -19,7 +19,15 @@ DEFAULT_SCHEDULE = 'weekly'
 FILE_MODE = inventory.FILE_MODE
 DIR_MODE = inventory.DIR_MODE
 
-_SCHEDULE_HELP = 'weekly | monthly | every [n] minute(s)|hour(s)|day(s)'
+# Named schedules run at a fixed clock time (launchd StartCalendarInterval). The times are
+# an implementation detail, not promised to users. See ADR-010.
+NAMED_SCHEDULES: Dict[str, Dict[str, int]] = {
+    'hourly': {'Minute': 0},
+    'daily': {'Hour': 9, 'Minute': 0},
+    'weekly': {'Weekday': 0, 'Hour': 9, 'Minute': 0},   # launchd Weekday 0 = Sunday
+    'monthly': {'Day': 1, 'Hour': 9, 'Minute': 0},
+}
+_SCHEDULE_HELP = ' | '.join(NAMED_SCHEDULES) + ' | every [n] minute(s)|hour(s)|day(s)'
 # "every hour" / "every 3 days" — count defaults to 1.
 _EVERY = re.compile(r'^every(?:\s+(\d+))?\s+(minutes?|hours?|days?)$', re.I)
 
@@ -44,13 +52,8 @@ def parse_schedule(text: str) -> Schedule:
     if not raw:
         raise ValueError(f'empty schedule — try: {_SCHEDULE_HELP}')
     low = raw.lower()
-    if low == 'weekly':
-        # Sunday 09:00 local (launchd Weekday 0 = Sunday).
-        return Schedule('weekly', 'calendar',
-                        calendar={'Weekday': 0, 'Hour': 9, 'Minute': 0})
-    if low == 'monthly':
-        return Schedule('monthly', 'calendar',
-                        calendar={'Day': 1, 'Hour': 9, 'Minute': 0})
+    if low in NAMED_SCHEDULES:
+        return Schedule(low, 'calendar', calendar=dict(NAMED_SCHEDULES[low]))
     m = _EVERY.match(low)
     if not m:
         raise ValueError(f'unrecognized schedule {raw!r} — try: {_SCHEDULE_HELP}')
@@ -183,57 +186,58 @@ def _parse_last_run(value) -> Optional[dt.datetime]:
 
 
 def next_run_after(sched: Schedule, last_run: Optional[dt.datetime],
-                   now: Optional[dt.datetime] = None) -> dt.datetime:
-    """Next fire time in local timezone."""
+                   now: Optional[dt.datetime] = None) -> Optional[dt.datetime]:
+    """Next fire time, or None for an interval schedule that has not run yet.
+
+    launchd counts intervals from when it loaded the agent (and again after each login), which
+    vole cannot see; only a recorded run gives a reliable base.
+    """
     now = now or dt.datetime.now().astimezone()
     if now.tzinfo is None:
         now = now.astimezone()
     if sched.kind == 'interval':
         assert sched.seconds is not None
-        base = last_run if last_run is not None else now
-        if base.tzinfo is None:
-            base = base.astimezone()
-        nxt = base + dt.timedelta(seconds=sched.seconds)
-        while nxt <= now:
-            nxt += dt.timedelta(seconds=sched.seconds)
+        if last_run is None:
+            return None
+        base = last_run if last_run.tzinfo else last_run.astimezone()
+        step = dt.timedelta(seconds=sched.seconds)
+        nxt = base + step
+        if nxt <= now:
+            nxt += step * ((now - nxt) // step + 1)
         return nxt
     assert sched.calendar is not None
-    return _next_calendar(sched.calendar, last_run, now)
+    return _next_calendar(sched.calendar, now)
 
 
-def _next_calendar(cal: Dict[str, int], last_run: Optional[dt.datetime],
-                   now: dt.datetime) -> dt.datetime:
-    """Next local datetime matching Day / Weekday + Hour + Minute."""
-    hour = int(cal.get('Hour', 0))
-    minute = int(cal.get('Minute', 0))
-    start = now
-    if last_run is not None:
-        lr = last_run if last_run.tzinfo else last_run.astimezone()
-        candidate = lr.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if candidate <= lr:
-            start = max(now, lr + dt.timedelta(seconds=1))
-        else:
-            start = max(now, lr)
-    # Search up to ~400 days ahead.
-    day = start.date()
-    for _ in range(400):
-        candidate = dt.datetime(
-            day.year, day.month, day.day, hour, minute, tzinfo=now.tzinfo)
-        ok = candidate > now and (last_run is None or candidate > last_run)
-        if ok:
-            if 'Weekday' in cal and candidate.weekday() != _launchd_weekday(cal['Weekday']):
-                ok = False
-            if 'Day' in cal and candidate.day != int(cal['Day']):
-                ok = False
-        if ok:
+def _next_calendar(cal: Dict[str, int], now: dt.datetime) -> dt.datetime:
+    """First time strictly after ``now`` matching launchd calendar fields, in now's timezone.
+
+    Every rule has ``Minute``; ``Hour`` / ``Weekday`` / ``Day`` narrow it when present.
+    Steps one hour at a time, up to ~400 days.
+    """
+    candidate = now.replace(minute=int(cal.get('Minute', 0)), second=0, microsecond=0)
+    hour = dt.timedelta(hours=1)
+    if candidate <= now:
+        candidate += hour
+    for _ in range(400 * 24):
+        if _matches(cal, candidate):
             return candidate
-        day += dt.timedelta(days=1)
+        candidate += hour
     return now + dt.timedelta(days=7)
+
+
+def _matches(cal: Dict[str, int], when: dt.datetime) -> bool:
+    if 'Hour' in cal and when.hour != int(cal['Hour']):
+        return False
+    if 'Weekday' in cal and when.weekday() != _launchd_weekday(cal['Weekday']):
+        return False
+    if 'Day' in cal and when.day != int(cal['Day']):
+        return False
+    return True
 
 
 def _launchd_weekday(value: int) -> int:
     """launchd Weekday 0=Sunday … 6=Saturday → datetime.weekday() Mon=0."""
-    # Sunday=0 → 6, Monday=1 → 0, …
     return (int(value) - 1) % 7
 
 
@@ -395,7 +399,11 @@ def status_lines(data_root: Path, now: Optional[dt.datetime] = None) -> List[str
     if enabled and sched is not None:
         last = _parse_last_run(state.get('last_run'))
         nxt = next_run_after(sched, last, now=now)
-        lines.append(f'next:     {format_local(nxt)}')
+        if nxt is None:
+            span = phrase[len('every '):] if phrase.startswith('every ') else phrase
+            lines.append(f'next:     within {span} (first run not yet recorded)')
+        else:
+            lines.append(f'next:     {format_local(nxt)}')
         if last is not None:
             lines.append(f'last:     {format_local(last)}')
     agent = plist_path()

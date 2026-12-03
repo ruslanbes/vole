@@ -93,7 +93,7 @@ vole purge NAME              # permanently remove (asks first; --force to skip)
 vole autoscan                # scheduled scan status (on/off, schedule, next run)
 vole autoscan on|off         # enable / disable LaunchAgent (default schedule: weekly)
 vole autoscan schedule       # print schedule
-vole autoscan schedule …     # set schedule and turn on (weekly|monthly|every N …)
+vole autoscan schedule …     # set schedule and turn on (hourly|daily|weekly|monthly|every N …)
 vole autoscan run            # one scheduled scan now (what the LaunchAgent runs)
 vole undo                    # restore previous inventory checkpoint (stack depth 20)
 vole undo --dry-run          # show what undo would restore
