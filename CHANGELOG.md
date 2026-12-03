@@ -4,6 +4,8 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-03
+
 ### Added
 
 - `vole autoscan schedule hourly` and `daily`.
