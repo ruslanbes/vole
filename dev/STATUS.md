@@ -1,10 +1,10 @@
 # Status
 
-Last updated: 2026-12-03
+Last updated: 2026-12-05
 
 ## Current focus
 
-No task in progress; `0.4.3` released.
+No task in progress; `0.5.0` released (`vole uninstall`).
 
 ## Active task
 
@@ -16,7 +16,8 @@ _None._
 
 ## Next action
 
-1. Optional next features: `name-fuzzy-match`, sources (sdkman / IntelliJ JDKs), Rosetta detect.
+1. Cleanup: `cli-uninstall` is done (`dev/CLEANUP.md`).
+2. Optional next features: `name-fuzzy-match`, sources (sdkman / IntelliJ JDKs), Rosetta detect.
 
 ## Session notes
 
