@@ -55,3 +55,7 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
         source = 'app-store' if (app / 'Contents' / '_MASReceipt' / 'receipt').exists() else 'app'
         ver = _app_version(app)
         yield Installed(source, name, [ver] if ver else [])
+
+
+# `vole uninstall` has no command for apps: a one-line manual hint instead.
+MANUAL_HINT = 'move "{name}.app" from Applications to the Trash'

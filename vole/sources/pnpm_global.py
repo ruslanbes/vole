@@ -42,3 +42,8 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
         ctx.fail('pnpm-global', '`pnpm list -g` printed no usable JSON')
         return
     yield from parse_list_json(data)
+
+
+# `vole uninstall`: pnpm also removes packages installed together with this one.
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['pnpm', 'remove', '--global', name]]

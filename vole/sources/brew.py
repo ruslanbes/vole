@@ -132,3 +132,13 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
         if not name:
             continue
         yield Installed(CASK, name, list(cask_vers.get(name) or []))
+
+
+# `vole uninstall`: commands for one entry. brew never prompts on uninstall; its `--force`
+# means "every installed version, ignore errors", so it is not passed.
+def uninstall_formula(name: str, versions: List[str]) -> List[List[str]]:
+    return [['brew', 'uninstall', '--formula', name]]
+
+
+def uninstall_cask(name: str, versions: List[str]) -> List[List[str]]:
+    return [['brew', 'uninstall', '--cask', name]]

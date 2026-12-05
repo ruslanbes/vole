@@ -36,3 +36,8 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
         return
     # Fallback lists binary names, not crates: incomplete by design (failure already recorded).
     yield from _from_bin_dir(ctx)
+
+
+# `vole uninstall`: commands for one entry (the tool does not prompt).
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['cargo', 'uninstall', name]]

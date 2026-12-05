@@ -97,3 +97,6 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
                 continue
             seen_names.add(item.name)
             yield item
+
+
+MANUAL_HINT = 'uninstall it from your Steam library'

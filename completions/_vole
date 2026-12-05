@@ -46,6 +46,7 @@ _vole() {
     'keep:set keep'
     'add:create or restore an entry'
     'drop:archive an entry'
+    'uninstall:uninstall from this Mac, then archive'
     'restore:restore from dropped.json'
     'purge:permanently remove an entry'
     'migrate:apply inventory format migrations'
@@ -72,7 +73,7 @@ _vole() {
             _vole_names
           fi
           ;;
-        purge)
+        purge|uninstall)
           if (( CURRENT >= 2 )); then
             _vole_names
           else

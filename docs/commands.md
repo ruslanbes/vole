@@ -19,6 +19,7 @@ vole why 'Google*' "…"       # set why on all Google products (* and ?; quote 
 vole keep NAME "…"           # set keep (write only)
 vole keep 'Google*' "…"      # set keep on all Google products (quote the pattern)
 vole drop NAME               # archive (sticky while still installed)
+vole uninstall NAME          # uninstall via its source, then archive (asks first; --force)
 vole add NAME [--why …] [--keep …]  # create, or restore from dropped and set fields
 vole restore NAME            # move from dropped.json back to software.json
 vole purge NAME              # permanently remove (asks first; --force to skip)
@@ -45,6 +46,22 @@ CANDIDATES survive shell-history rotation.
 If a package manager cannot be read (not on `PATH`, an error, a timeout), scan does not
 treat its software as uninstalled: it keeps the previous rows and lists the source under
 INCOMPLETE. When you really removed a package manager, `vole drop` its entries.
+
+## Uninstall
+
+`vole uninstall NAME` looks up the source from the last scan, shows the exact command (for
+example `brew uninstall --formula jq`), asks once and runs it. On success the entry is archived
+like `vole drop`; on failure the inventory is unchanged.
+
+It refuses, with an error and a hint on what to do, when:
+
+- the source has no uninstall command (apps, Steam, `~/go/bin`, `~/.local/bin`): it says how to
+  remove it by hand;
+- the entry is a package manager that still has packages (e.g. `pipx`): uninstall those first;
+- the last scan did not find it: run `vole scan`;
+- the name is a glob.
+
+`vole undo` restores the inventory only; it cannot reinstall.
 
 ## Autoscan
 

@@ -20,3 +20,8 @@ def parse_ls(text: str) -> List[Installed]:
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
     yield from parse_ls(run_tool(ctx, 'mise', ['mise', 'ls', '--installed']))
+
+
+# `vole uninstall`: every installed version; `--yes` answers mise's own prompts.
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['mise', 'uninstall', '--all', '--yes', name]]

@@ -3,11 +3,13 @@ import argparse
 import collections
 import datetime
 import json
+import shlex
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-from vole import __version__, autoscan, inventory, paths, scan, undo
+from vole import __version__, autoscan, inventory, paths, scan, sources, undo
 from vole.complete import completion_names
 from vole.migrations import FORMAT, apply_pending
 
@@ -370,6 +372,76 @@ def cmd_drop(args):
         status='dropped', why=None, keep=None))
 
 
+def cmd_uninstall(args):
+    """Remove software from the machine through its source, then archive the entry."""
+    verb = 'uninstall'
+    if inventory.is_glob_pattern(args.name):
+        print(f'{verb}: one name at a time (globs work with why / keep only)', file=sys.stderr)
+        return 1
+    _ensure_migrated(args.data_dir)
+    versions = _load(paths.versions_path(args.data_dir), missing_ok=True)
+    name, ambiguous = inventory.resolve_name(args.name, versions)
+    if ambiguous:
+        _ambiguous(verb, args.name, ambiguous)
+        return 1
+    if name is None:
+        print(f'{verb}: source of {args.name!r} unknown — run `vole scan`; if scan does '
+              'not find it, uninstall it by hand', file=sys.stderr)
+        return 1
+    row = versions[name] if isinstance(versions[name], dict) else {}
+    source = row.get('source') or ''
+
+    managed = sources.MANAGERS.get(name.lower())
+    if managed:
+        held = sum(1 for r in versions.values()
+                   if isinstance(r, dict) and r.get('source') == managed)
+        if held:
+            print(f'{verb}: {name} still manages {held} package(s) — uninstall them first '
+                  f'(`vole list {managed}`)', file=sys.stderr)
+            return 1
+
+    make = sources.UNINSTALLERS.get(source)
+    if make is None:
+        hint = sources.MANUAL_HINTS.get(source)
+        print(f'Error: uninstalling {name} not supported', file=sys.stderr)
+        print('To uninstall: ' + (hint.format(name=name) if hint else f'remove {name} by hand'),
+              file=sys.stderr)
+        return 1
+    commands = make(name, list(row.get('versions') or []))
+    if not commands:
+        print(f'{verb}: no installed versions of {name} known — run `vole scan`',
+              file=sys.stderr)
+        return 1
+    tool = commands[0][0]
+    if not shutil.which(tool):
+        print(f'{verb}: {tool} not found on PATH', file=sys.stderr)
+        return 1
+
+    print('This will run:')
+    for cmd in commands:
+        print(f'  {shlex.join(cmd)}')
+    if not _confirm(verb, args.force):
+        return 1
+    for cmd in commands:
+        # No stdin: vole already asked, and a tool that still prompts fails instead of hanging.
+        try:
+            code = subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
+        except OSError as e:
+            code = f'could not run ({e.strerror or e})'
+        if code != 0:
+            print(f'{verb}: `{shlex.join(cmd)}` exited {code}; inventory unchanged',
+                  file=sys.stderr)
+            return 1
+
+    inv = _Inventory(args.data_dir)
+    if inv.where(name) is None:
+        print(f'{name} uninstalled (not in {inv.both_names()})')
+        return 0
+    return _edit(argparse.Namespace(
+        data_dir=args.data_dir, name=name, verb=verb,
+        status='dropped', why=None, keep=None))
+
+
 def cmd_restore(args):
     inv = _Inventory(args.data_dir)
     name, ambiguous = inventory.resolve_name(args.name, inv.archived)
@@ -621,6 +693,15 @@ def build_parser():
     drop = sub.add_parser('drop', help='archive an entry (sticky while still installed)')
     drop.add_argument('name')
     drop.set_defaults(func=cmd_drop)
+
+    unin = sub.add_parser(
+        'uninstall', help='uninstall from this Mac through its source, then archive the entry',
+        description='Run the uninstall command of the source that installed NAME (brew, pipx, '
+                    'npm, …), after one confirmation, then archive the entry like `drop`. '
+                    'Sources without an uninstall command get a hint on how to remove it by hand.')
+    unin.add_argument('name')
+    unin.add_argument('--force', action='store_true', help='skip the confirmation prompt')
+    unin.set_defaults(func=cmd_uninstall)
 
     restore = sub.add_parser('restore', help='move an entry from dropped.json back to software.json')
     restore.add_argument('name')

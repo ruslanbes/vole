@@ -25,10 +25,10 @@ Detail lives in `dev/tasks/<task-id>.md` when needed.
 ---
 
 ## cli-uninstall
-- status: backlog
-- goal: Source-specific `vole uninstall` (machine remove); huge; not current version.
+- status: done
+- goal: `vole uninstall NAME` removes software from the machine through its source, then archives it.
 - done_when: See `dev/tasks/cli-uninstall.md`.
-- notes: OQs open — may later rename `drop`→`uninstall`; keep DROP CANDIDATES language until then.
+- notes: OQs locked — `uninstall` (machine, via the source) beside `drop` (inventory only); no rename.
 
 ## name-fuzzy-match
 - status: backlog

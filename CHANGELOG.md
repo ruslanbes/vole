@@ -4,6 +4,11 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- `vole uninstall NAME` runs the uninstall command of the source that installed it (brew, pipx,
+  uv, cargo, npm, yarn, pnpm, mise, asdf, ollama) after one confirmation, then archives the entry.
+
 ## [0.4.3] - 2026-12-03
 
 ### Added

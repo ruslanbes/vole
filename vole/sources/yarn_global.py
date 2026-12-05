@@ -50,3 +50,8 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
     # (ADR-009: leftover Yarn 1 globals are not listed after an upgrade).
     text = run_tool(ctx, 'yarn-global', ['yarn', 'global', 'list', '--json', '--depth', '0'])
     yield from parse_list_ndjson(text)
+
+
+# `vole uninstall`: Yarn 1 has no prompt here; --non-interactive keeps it that way.
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['yarn', 'global', 'remove', name, '--non-interactive']]

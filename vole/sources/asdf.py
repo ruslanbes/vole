@@ -28,3 +28,8 @@ def parse_list(text: str) -> List[Installed]:
 
 def discover(ctx: ScanContext) -> Iterable[Installed]:
     yield from parse_list(run_tool(ctx, 'asdf', ['asdf', 'list']))
+
+
+# `vole uninstall`: asdf removes one version per command.
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['asdf', 'uninstall', name, v] for v in versions]

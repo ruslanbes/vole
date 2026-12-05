@@ -30,3 +30,8 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
         ctx.fail('npm-global', '`npm ls -g` printed no usable JSON')
         return
     yield from parse_ls_json(data)
+
+
+# `vole uninstall`: commands for one entry (the tool does not prompt).
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['npm', 'uninstall', '--global', name]]

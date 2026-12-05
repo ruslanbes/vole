@@ -1,7 +1,7 @@
 """Ollama models from the on-disk manifest tree (not `ollama list`)."""
 import json
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, List
 
 from vole.sources.base import Installed, ScanContext, list_dir
 
@@ -34,3 +34,8 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
         name = f'{model}:{tag}'
         dig = _digest(f)
         yield Installed('ollama', name, [dig] if dig else [])
+
+
+# `vole uninstall`: commands for one entry (the tool does not prompt).
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['ollama', 'rm', name]]

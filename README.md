@@ -36,13 +36,14 @@ Installing new software on Mac is easy, but eventually you end up with your syst
 [vole](https://github.com/ruslanbes/vole) helps you to audit your software. It scans everything that is installed on your Mac and lets you record why is it installed.
 
 Complementary to [Mole](https://github.com/tw93/Mole): Mole digs things out; Vole remembers
-why they were there. Neither does the other's job.
+why they were there.
 
 ## What it does / does not
 
 **Does:** track brew formulae and casks, `/Applications`, `~/go/bin`, `~/.local/bin` and other sources.
+Uninstall through the package manager that installed it (`vole uninstall`).
 
-**Does not:** uninstall or auto-update software. There are dedicated tools for that.
+**Does not:** auto-update software or clean up leftovers. There are dedicated tools for that.
 
 ## Install
 

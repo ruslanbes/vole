@@ -45,3 +45,8 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
     items, shims = collect(ctx)
     ctx.claimed_bins |= shims
     yield from items
+
+
+# `vole uninstall`: commands for one entry (the tool does not prompt).
+def uninstall(name: str, versions: List[str]) -> List[List[str]]:
+    return [['uv', 'tool', 'uninstall', name]]

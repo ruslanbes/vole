@@ -35,3 +35,9 @@ def discover(ctx: ScanContext) -> Iterable[Installed]:
                 continue
             ver = _go_version(f) if source == 'go-install' else ''
             yield Installed(source, f.name, [ver] if ver else [])
+
+
+MANUAL_HINTS = {
+    'go-install': 'delete ~/go/bin/{name}',
+    'local-bin': 'delete ~/.local/bin/{name}',
+}
